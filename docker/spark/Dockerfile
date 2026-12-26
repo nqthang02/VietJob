@@ -1,5 +1,5 @@
 # Spark 3.5 chạy local mode, thêm Iceberg + driver S3.
-FROM apache/spark:3.5.5-scala2.12-java17-python3-ubuntu
+FROM apache/spark:3.5.5-scala2.12-java17-python3-ubuntu AS runtime
 
 USER root
 
@@ -21,3 +21,15 @@ COPY --chmod=644 spark-defaults.conf /opt/spark/conf/spark-defaults.conf
 ENV PATH="/opt/spark/bin:${PATH}"
 USER spark
 WORKDIR /opt/vietjob
+
+# ---------- Image chạy test: đúng Spark + Iceberg như khi chạy thật, thêm pytest ----------
+FROM runtime AS test
+USER root
+RUN pip install --no-cache-dir pytest==8.3.4
+USER spark
+ENV PYTHONPATH="/opt/vietjob:/opt/spark/python:/opt/spark/python/lib/py4j-0.10.9.7-src.zip" \
+    PYTHONDONTWRITEBYTECODE=1 \
+    TZ=Asia/Ho_Chi_Minh \
+    SPARK_LOCAL_IP=127.0.0.1 SPARK_LOCAL_HOSTNAME=localhost \
+    PYSPARK_SUBMIT_ARGS="--driver-memory 768m pyspark-shell"
+CMD ["python3", "-m", "pytest", "-q", "-p", "no:cacheprovider", "tests/spark"]

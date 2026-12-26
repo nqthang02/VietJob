@@ -24,42 +24,44 @@ SOURCE_ID_PATH = {
 }
 
 
-def main() -> None:
-    args = parse_args("Ingest landing JSONL into Bronze")
-    if args.source not in SOURCE_ID_PATH:
-        raise SystemExit(f"Chưa khai báo SOURCE_ID_PATH cho nguồn '{args.source}'")
+DDL = f"""
+CREATE TABLE IF NOT EXISTS {TABLE} (
+    source            STRING    COMMENT 'Tên nguồn crawl',
+    source_record_id  STRING    COMMENT 'Mã tin tuyển dụng phía nguồn',
+    raw_json          STRING    COMMENT 'Bản ghi thô nguyên trạng',
+    record_hash       STRING    COMMENT 'SHA-256 của raw_json, dùng phát hiện thay đổi',
+    source_file       STRING    COMMENT 'File landing chứa bản ghi',
+    crawl_date        DATE      COMMENT 'Ngày crawl (partition)',
+    ingested_at       TIMESTAMP COMMENT 'Thời điểm nạp vào Bronze'
+)
+USING iceberg
+PARTITIONED BY (source, crawl_date)
+COMMENT 'Bronze: tin tuyển dụng thô từ mọi nguồn'
+"""
 
-    spark = get_spark(f"bronze-{args.source}")
+
+def landing_path(source: str, crawl_date) -> str:
+    return f"s3a://{LANDING_BUCKET}/{source}/dt={crawl_date.isoformat()}/part-*.jsonl"
+
+
+def ensure_table(spark) -> None:
     spark.sql("CREATE NAMESPACE IF NOT EXISTS bronze")
-    spark.sql(
-        f"""
-        CREATE TABLE IF NOT EXISTS {TABLE} (
-            source            STRING    COMMENT 'Tên nguồn crawl',
-            source_record_id  STRING    COMMENT 'Mã tin tuyển dụng phía nguồn',
-            raw_json          STRING    COMMENT 'Bản ghi thô nguyên trạng',
-            record_hash       STRING    COMMENT 'SHA-256 của raw_json, dùng phát hiện thay đổi',
-            source_file       STRING    COMMENT 'File landing chứa bản ghi',
-            crawl_date        DATE      COMMENT 'Ngày crawl (partition)',
-            ingested_at       TIMESTAMP COMMENT 'Thời điểm nạp vào Bronze'
-        )
-        USING iceberg
-        PARTITIONED BY (source, crawl_date)
-        COMMENT 'Bronze: tin tuyển dụng thô từ mọi nguồn'
-        """
-    )
+    spark.sql(DDL)
 
-    path = f"s3a://{LANDING_BUCKET}/{args.source}/dt={args.date.isoformat()}/part-*.jsonl"
+
+def load(spark, path: str, source: str, crawl_date) -> None:
+    """Nạp file landing vào Bronze, ghi đè đúng partition (source, crawl_date)."""
     # Đọc dạng text (mỗi dòng một bản ghi) thay vì spark.read.json: giữ nguyên chuỗi gốc,
     # không để Spark tự suy luận schema hay âm thầm biến dòng hỏng thành _corrupt_record.
     raw = spark.read.text(path)
 
     bronze = raw.select(
-        F.lit(args.source).alias("source"),
-        F.get_json_object("value", SOURCE_ID_PATH[args.source]).alias("source_record_id"),
+        F.lit(source).alias("source"),
+        F.get_json_object("value", SOURCE_ID_PATH[source]).alias("source_record_id"),
         F.col("value").alias("raw_json"),
         F.sha2("value", 256).alias("record_hash"),
         F.col("_metadata.file_path").alias("source_file"),
-        F.lit(args.date).cast("date").alias("crawl_date"),
+        F.lit(crawl_date).cast("date").alias("crawl_date"),
         F.current_timestamp().alias("ingested_at"),
     )
 
@@ -69,6 +71,16 @@ def main() -> None:
 
     # Ghi đè đúng partition (source, crawl_date) đang xử lý -> chạy lại không sinh trùng.
     bronze.writeTo(TABLE).overwritePartitions()
+
+
+def main() -> None:
+    args = parse_args("Ingest landing JSONL into Bronze")
+    if args.source not in SOURCE_ID_PATH:
+        raise SystemExit(f"Chưa khai báo SOURCE_ID_PATH cho nguồn '{args.source}'")
+
+    spark = get_spark(f"bronze-{args.source}")
+    ensure_table(spark)
+    load(spark, landing_path(args.source, args.date), args.source, args.date)
 
     written = spark.table(TABLE).filter(
         (F.col("source") == args.source) & (F.col("crawl_date") == F.lit(args.date))

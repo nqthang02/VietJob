@@ -70,7 +70,8 @@ def html_to_text(col: Column) -> Column:
         text = F.regexp_replace(text, entity, char)
     text = F.regexp_replace(text, r"[ \t]+", " ")
     text = F.regexp_replace(text, r"\s*\n\s*", "\n")
-    return F.nullif(F.trim(text), F.lit(""))
+    # F.trim chỉ bỏ dấu cách, không bỏ xuống dòng -> dùng regex cho hai đầu
+    return F.nullif(F.regexp_replace(text, r"^\s+|\s+$", ""), F.lit(""))
 
 
 def clean_array(arr: Column, mapping: Column) -> Column:
@@ -183,31 +184,37 @@ def print_quality_report(df: DataFrame) -> None:
     print("[silver] chất lượng lô:", row.asDict())
 
 
+def ensure_table(spark) -> None:
+    spark.sql("CREATE NAMESPACE IF NOT EXISTS silver")
+    spark.sql(DDL)
+
+
+def process_day(spark, source: str, day) -> int:
+    """Bronze của một nguồn, một ngày -> MERGE vào Silver. Trả về số tin."""
+    bronze = spark.table(BRONZE_TABLE).filter((F.col("source") == source) & (F.col("crawl_date") == F.lit(day)))
+    parsed = PARSERS[source](bronze)
+    missing = set(COMMON_COLUMNS) - set(parsed.columns)
+    if missing:
+        raise SystemExit(f"Parser {source} thiếu cột: {sorted(missing)}")
+
+    updates = normalize(parsed, source).cache()
+    count = updates.count()
+    if count == 0:
+        raise SystemExit(f"Bronze không có dữ liệu cho {source} ngày {day} — chạy bronze trước")
+    print_quality_report(updates)
+    merge_into_silver(spark, updates)
+    updates.unpersist()
+    return count
+
+
 def main() -> None:
     args = parse_args("Bronze -> Silver job postings")
     if args.source not in PARSERS:
         raise SystemExit(f"Chưa có parser cho nguồn '{args.source}'")
 
     spark = get_spark(f"silver-{args.source}")
-    spark.sql("CREATE NAMESPACE IF NOT EXISTS silver")
-    spark.sql(DDL)
-
-    bronze = spark.table(BRONZE_TABLE).filter(
-        (F.col("source") == args.source) & (F.col("crawl_date") == F.lit(args.date))
-    )
-    parsed = PARSERS[args.source](bronze)
-    missing = set(COMMON_COLUMNS) - set(parsed.columns)
-    if missing:
-        raise SystemExit(f"Parser {args.source} thiếu cột: {sorted(missing)}")
-
-    updates = normalize(parsed, args.source).cache()
-    count = updates.count()
-    if count == 0:
-        raise SystemExit(f"Bronze không có dữ liệu cho {args.source} ngày {args.date} — chạy bronze trước")
-
-    print_quality_report(updates)
-    merge_into_silver(spark, updates)
-
+    ensure_table(spark)
+    count = process_day(spark, args.source, args.date)
     total = spark.table(TABLE).filter(F.col("source") == args.source).count()
     print(f"[silver] {args.source} {args.date}: merge {count} tin; tổng trong {TABLE}: {total}")
     spark.stop()
