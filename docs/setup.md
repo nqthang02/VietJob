@@ -118,6 +118,12 @@ Thay `vietnamworks` bằng `itviec` hoặc `careerviet` cho các nguồn khác.
 | `/salary` | P25 / trung vị / P75 lương theo cấp bậc |
 | `/stats` | tổng quan thị trường và từng nguồn |
 
+## Báo lỗi pipeline qua Discord
+
+Tạo webhook ở một kênh riêng (Edit Channel → Integrations → Webhooks), điền `DISCORD_ALERT_WEBHOOK_URL` trong `.env`,
+rồi chạy lại `docker compose --profile compute --profile orchestration up -d`. Kênh sẽ nhận thông báo khi một task lỗi
+sau khi hết lượt thử lại, hoặc khi cả run treo quá 2 giờ. Không cần bot đang chạy.
+
 ## Dừng / reset
 
 ```bash

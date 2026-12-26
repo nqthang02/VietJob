@@ -18,6 +18,8 @@ check_spark ─┼► [itviec:       crawl ─► bronze ─► silver] ─┼�
 - **Một nguồn lỗi không chặn cả pipeline**: gold vẫn chạy với các nguồn còn lại
   (trigger_rule `all_done`); tin của nguồn lỗi giữ trạng thái của lần crawl thành công gần nhất.
   Task **sources_ok** fail khi có nguồn lỗi -> cả run vẫn hiện màu đỏ, lỗi không bị che giấu.
+- **Báo lỗi**: task hết lượt thử lại hoặc run treo quá 2 giờ -> gửi vào kênh Discord riêng qua webhook
+  (`DISCORD_ALERT_WEBHOOK_URL`, xem `dags/alerts.py`).
 - Mọi bước idempotent theo ngày xử lý -> có thể **Clear** để chạy lại an toàn.
 
 **Ngày xử lý** = ngày (giờ Việt Nam) của `run_after`, áp dụng cho cả run theo lịch lẫn run thủ công
@@ -34,6 +36,7 @@ import os
 from datetime import timedelta
 
 import pendulum
+from alerts import run_failed, task_failed
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.providers.standard.operators.empty import EmptyOperator
 from airflow.sdk import DAG, Param, TaskGroup, task
@@ -70,6 +73,9 @@ with DAG(
     start_date=pendulum.datetime(2026, 11, 1, tz=LOCAL_TZ),
     catchup=False,  # không thể crawl ngược quá khứ -> không backfill tự động
     max_active_runs=1,
+    # Run bị treo (tắt máy giữa chừng) tự dừng, không chặn các ngày sau
+    dagrun_timeout=timedelta(hours=2),
+    on_failure_callback=run_failed,
     user_defined_macros={"local_date": local_date},
     params={
         "process_date": Param(
@@ -81,6 +87,7 @@ with DAG(
         "owner": "vietjob",
         "retries": 1,
         "retry_delay": timedelta(minutes=3),
+        "on_failure_callback": task_failed,
     },
     doc_md=__doc__,
     tags=["vietjob", "lakehouse"],

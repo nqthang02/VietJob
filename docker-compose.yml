@@ -34,6 +34,9 @@ x-airflow-common: &airflow-common
     AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
     AWS_REGION: us-east-1
     SPARK_CONTAINER: vietjob-spark-1
+    # ---- báo lỗi pipeline ----
+    DISCORD_ALERT_WEBHOOK_URL: ${DISCORD_ALERT_WEBHOOK_URL:-}
+    AIRFLOW__API__BASE_URL: http://localhost:8081   # để link log trong thông báo mở được từ máy host
   volumes:
     - ./dags:/opt/airflow/dags:ro
     - ./crawlers:/opt/vietjob/crawlers:ro
