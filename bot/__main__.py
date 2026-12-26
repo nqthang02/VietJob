@@ -1,0 +1,56 @@
+"""Chạy bot:            python -m bot
+Kiểm tra truy vấn:   python -m bot --check   (không cần token Discord, chỉ cần Trino)
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import sys
+
+from bot import queries
+from bot.text import format_million, format_salary
+
+
+def check() -> None:
+    """Chạy thử từng truy vấn của bot và in kết quả -> xác nhận kết nối Trino + dữ liệu Gold."""
+    summary = queries.overview()
+    print("stats:", summary["summary"])
+    for src in summary["sources"]:
+        print("  ", src)
+    print("top-skills:", [(r["skill_name"], r["active_jobs"]) for r in queries.top_skills(5)])
+    print("skill SQL:", queries.skill_stats("sql"))
+    print("salary:", [(r["job_level"], format_million(r["median_salary_vnd"])) for r in queries.salary_by_level()])
+    result = queries.find_jobs("python", "hcm")
+    print(f"jobs python @ hcm -> cities={result['cities']}, {len(result['jobs'])} tin")
+    for job in result["jobs"][:5]:
+        print("  ", job["title"], "|", job["company_name"], "|",
+              format_salary(job["salary_min_vnd"], job["salary_max_vnd"]), "|", job["source"])
+    print("similar 'pyth':", queries.similar_skills("pyth"))
+    print("SQL injection thử:", queries.skill_stats("x' OR '1'='1"))  # phải trả về None
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--check", action="store_true", help="Chạy thử truy vấn, không khởi động bot")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+
+    if args.check:
+        check()
+        return
+
+    token = os.environ.get("DISCORD_BOT_TOKEN", "").strip()
+    if not token:
+        # Thoát sạch (mã 0) để Docker không khởi động lại liên tục khi chưa cấu hình
+        logging.warning("Chưa có DISCORD_BOT_TOKEN trong .env -> bot không khởi động. Xem docs/setup.md.")
+        sys.exit(0)
+
+    from bot.commands import VietJobBot  # import muộn: chế độ --check không cần thư viện discord
+
+    VietJobBot().run(token, log_handler=None)
+
+
+if __name__ == "__main__":
+    main()
