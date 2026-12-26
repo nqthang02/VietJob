@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vietjob/itviec.schema.json",
+  "title": "ITviec job card (raw)",
+  "description": "Bản ghi thô trích từ thẻ tin trên trang danh sách ITviec. Thiếu các trường bắt buộc nghĩa là selector HTML không còn khớp (trang đổi giao diện) -> quarantine.",
+  "type": "object",
+  "required": ["job_key", "url", "title", "company_name", "posted_text", "location_text", "skills", "crawled_at"],
+  "properties": {
+    "job_key": {
+      "type": "string",
+      "pattern": "^[0-9a-f][0-9a-f-]{7,63}$",
+      "description": "Mã hex, đa số dạng UUID nhưng tin cũ có định dạng ngắn hơn"
+    },
+    "slug": { "type": ["string", "null"] },
+    "url": { "type": "string", "pattern": "^https://itviec\\.com/it-jobs/" },
+    "title": { "type": "string", "minLength": 1 },
+    "company_name": { "type": ["string", "null"] },
+    "company_slug": { "type": ["string", "null"] },
+    "posted_text": {
+      "type": ["string", "null"],
+      "description": "Thời gian đăng dạng tương đối, ví dụ 'Posted 2 days ago'"
+    },
+    "salary_text": { "type": ["string", "null"] },
+    "work_mode": { "type": ["string", "null"] },
+    "location_text": {
+      "type": ["string", "null"],
+      "description": "Một hoặc nhiều thành phố, ngăn cách bởi ' - '"
+    },
+    "category": { "type": ["string", "null"] },
+    "skills": { "type": "array", "items": { "type": "string" } },
+    "benefits": { "type": "array", "items": { "type": "string" } },
+    "labels": { "type": "array", "items": { "type": "string" } },
+    "page": { "type": "integer", "minimum": 1 },
+    "crawled_at": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}" }
+  }
+}

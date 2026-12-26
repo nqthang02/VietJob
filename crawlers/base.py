@@ -6,10 +6,24 @@ import logging
 import time
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
+from datetime import datetime, timezone
 
 import requests
+from bs4 import BeautifulSoup
 
 log = logging.getLogger(__name__)
+
+
+def utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def clean_text(node) -> str | None:
+    """Text của một thẻ HTML, gộp khoảng trắng; None nếu không có thẻ hoặc rỗng."""
+    if node is None:
+        return None
+    text = " ".join(node.get_text(" ").split())
+    return text or None
 
 # User-Agent trình duyệt phổ biến; không giả mạo danh tính cụ thể nào.
 DEFAULT_USER_AGENT = (
@@ -34,11 +48,15 @@ class BaseCrawler(ABC):
         self,
         session: requests.Session | None = None,
         delay_seconds: float = 1.5,
-        max_retries: int = 3,
+        max_retries: int = 4,
         timeout: float = 30,
     ) -> None:
         self.session = session or requests.Session()
-        self.session.headers.setdefault("User-Agent", DEFAULT_USER_AGENT)
+        # Gán thẳng (không dùng setdefault): Session đã có sẵn User-Agent "python-requests/x.y"
+        self.session.headers.update({
+            "User-Agent": DEFAULT_USER_AGENT,
+            "Accept-Language": "vi-VN,vi;q=0.9,en;q=0.8",
+        })
         self.delay_seconds = delay_seconds
         self.max_retries = max_retries
         self.timeout = timeout
@@ -47,6 +65,10 @@ class BaseCrawler(ABC):
     @abstractmethod
     def fetch(self) -> Iterator[dict]:
         """Trả về từng bản ghi thô (dict) đúng như nguồn cung cấp."""
+
+    def soup(self, url: str, **kwargs) -> BeautifulSoup:
+        """GET một trang HTML và parse bằng lxml (nhanh hơn html.parser mặc định nhiều lần)."""
+        return BeautifulSoup(self.request("GET", url, **kwargs).content, "lxml")
 
     def request(self, method: str, url: str, **kwargs) -> requests.Response:
         """HTTP request có rate limit + retry với exponential backoff."""
