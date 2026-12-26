@@ -36,6 +36,9 @@ log = logging.getLogger(__name__)
 KEY_ENV = "CRAWL_ARCHIVE_KEY"
 REPO_ENV = "CRAWL_ARCHIVE_REPO"
 LOOKBACK_DAYS = 90
+# ITviec trả 403 cho máy chủ của GitHub. Tôn trọng việc chặn này, không tìm cách lách:
+# nguồn này chỉ được crawl khi máy local bật.
+NOT_FROM_GITHUB = {"itviec"}
 VIETNAM = timezone(timedelta(hours=7))
 FILE_NAME = re.compile(r"^(?P<source>[a-z0-9]+)_(?P<day>\d{4}-\d{2}-\d{2})\.json\.gz\.enc$")
 
@@ -69,6 +72,10 @@ def unpack(blob: bytes, key: str, source: str, day: str) -> list[dict]:
 
 
 # ------------------------------------------------------------------ phía GitHub Actions
+def default_sources() -> list[str]:
+    return [source for source in CRAWLERS if source not in NOT_FROM_GITHUB]
+
+
 def crawl_to_files(out: Path, day: str, key: str, sources: list[str]) -> list[str]:
     """Crawl từng nguồn ra file mã hóa. Một nguồn lỗi không làm mất các nguồn khác. -> danh sách lỗi."""
     out.mkdir(parents=True, exist_ok=True)
@@ -175,9 +182,10 @@ def main() -> int:
     key = os.environ.get(KEY_ENV, "").strip()
     if not key:
         sys.exit(f"Thiếu {KEY_ENV}")
-    problems = crawl_to_files(args.out, date.fromisoformat(args.date).isoformat(), key, args.source or list(CRAWLERS))
+    problems = crawl_to_files(args.out, date.fromisoformat(args.date).isoformat(), key, args.source or default_sources())
     for problem in problems:
-        print(f"LỖI {problem}")
+        # Cú pháp ::error:: của GitHub Actions -> lý do hiện ngay ở trang tóm tắt, không phải mở log
+        print(f"::error title=Crawl lỗi::{problem}" if os.environ.get("GITHUB_ACTIONS") else f"LỖI {problem}")
     return 1 if problems else 0
 
 
