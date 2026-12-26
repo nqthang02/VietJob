@@ -122,6 +122,20 @@ def test_one_failing_source_does_not_lose_the_others(tmp_path, monkeypatch):
     assert archive.unpack(files[0].read_bytes(), KEY, "vietnamworks", "2026-12-26") == jobs(5)
 
 
+def test_sources_that_refuse_github_are_left_out():
+    assert archive.default_sources() == ["vietnamworks", "careerviet"]
+
+
 def test_release_months_follow_calendar():
     assert archive.release_tag("2027-01-01") == "crawl-2027-01"
     assert date(2026, 12, 1).isoformat()[:7] == archive.release_tag("2026-12-31")[6:]
+
+
+@pytest.mark.parametrize("on_github, expected", [("true", "::error title=Crawl lỗi::itviec: 403"), ("", "LỖI itviec: 403")])
+def test_reason_is_shown_on_github_summary(tmp_path, monkeypatch, capsys, on_github, expected):
+    monkeypatch.setenv(archive.KEY_ENV, KEY)
+    monkeypatch.setenv("GITHUB_ACTIONS", on_github)
+    monkeypatch.setattr("sys.argv", ["archive", "crawl", "--out", str(tmp_path)])
+    monkeypatch.setattr(archive, "crawl_to_files", lambda *_: ["itviec: 403"])
+    assert archive.main() == 1
+    assert expected in capsys.readouterr().out.splitlines()
