@@ -1,18 +1,23 @@
 """
 ### VietJob daily pipeline
 
-Mỗi sáng: crawl tin tuyển dụng IT -> Bronze -> Silver -> Gold -> Postgres (Superset đọc).
+Mỗi sáng: crawl tin tuyển dụng IT từ nhiều nguồn -> Bronze -> Silver -> Gold -> Postgres (Superset đọc).
 
 ```
-check_spark ─► [vietnamworks: crawl ─► bronze ─► silver] ─► gold ─► marts ─► publish_serving
-                [<nguồn khác>: crawl ─► bronze ─► silver] ─┘
+             ┌► [vietnamworks: crawl ─► bronze ─► silver] ─┐
+check_spark ─┼► [itviec:       crawl ─► bronze ─► silver] ─┼─► gold ─► marts ─► publish_serving
+             └► [careerviet:   crawl ─► bronze ─► silver] ─┤
+                                                           └─► sources_ok
 ```
 
-- **crawl** (Python, chạy trong Airflow): gọi API nguồn, kiểm tra JSON Schema,
+- **crawl** (Python, chạy trong Airflow): lấy dữ liệu nguồn, kiểm tra JSON Schema,
   ghi `s3://landing/...`; bản ghi lỗi vào `s3://quarantine/...`. Task fail nếu > 20% bản ghi lỗi.
-- **bronze / silver / gold / marts** (Spark): `docker exec` vào container `spark`.
-- **publish_serving** (Spark): copy Gold sang Postgres theo Blue/Green — dashboard không bị gián đoạn;
-  nếu kiểm tra số dòng sai thì giữ nguyên dữ liệu cũ.
+  Các nguồn crawl song song (khác website, không ảnh hưởng nhau).
+- **bronze / silver / gold / marts / publish** (Spark): `docker exec` vào container `spark`,
+  dùng pool `spark_local` (1 slot) -> mỗi lúc chỉ một job Spark, tránh tràn RAM container.
+- **Một nguồn lỗi không chặn cả pipeline**: gold vẫn chạy với các nguồn còn lại
+  (trigger_rule `all_done`); tin của nguồn lỗi giữ trạng thái của lần crawl thành công gần nhất.
+  Task **sources_ok** fail khi có nguồn lỗi -> cả run vẫn hiện màu đỏ, lỗi không bị che giấu.
 - Mọi bước idempotent theo ngày xử lý -> có thể **Clear** để chạy lại an toàn.
 
 **Ngày xử lý** = ngày (giờ Việt Nam) của `run_after`, áp dụng cho cả run theo lịch lẫn run thủ công
@@ -30,11 +35,14 @@ from datetime import timedelta
 
 import pendulum
 from airflow.providers.standard.operators.bash import BashOperator
+from airflow.providers.standard.operators.empty import EmptyOperator
 from airflow.sdk import DAG, Param, TaskGroup, task
 
 # Thêm nguồn: hiện thực crawler + parser Silver rồi thêm tên vào đây.
-SOURCES = ["vietnamworks"]
+SOURCES = ["vietnamworks", "itviec", "careerviet"]
 SPARK_CONTAINER = os.environ.get("SPARK_CONTAINER", "vietjob-spark-1")
+# Pool 1 slot (tạo bởi airflow-init): Spark local mode trong container 2 GB chỉ chạy được một job mỗi lúc
+SPARK_POOL = "spark_local"
 LOCAL_TZ = "Asia/Ho_Chi_Minh"
 
 # Template ngày xử lý dùng chung cho mọi task (YYYY-MM-DD)
@@ -45,11 +53,13 @@ def local_date(dt) -> str:
     return pendulum.instance(dt).in_timezone(LOCAL_TZ).to_date_string()
 
 
-def spark_submit(task_id: str, job: str, args: str) -> BashOperator:
+def spark_submit(task_id: str, job: str, args: str, **kwargs) -> BashOperator:
     return BashOperator(
         task_id=task_id,
         bash_command=f"docker exec {SPARK_CONTAINER} spark-submit spark_jobs/{job} {args}",
         execution_timeout=timedelta(minutes=30),
+        pool=SPARK_POOL,
+        **kwargs,
     )
 
 
@@ -91,10 +101,14 @@ with DAG(
 
         return run(source, crawl_date)
 
-    gold = spark_submit("gold", "gold/build_star_schema.py", f"--date {PROCESS_DATE}")
+    # all_done: chạy cả khi một nguồn lỗi, miễn là các nhánh nguồn đã kết thúc
+    gold = spark_submit("gold", "gold/build_star_schema.py", f"--date {PROCESS_DATE}", trigger_rule="all_done")
     marts = spark_submit("marts", "gold/build_marts.py", f"--date {PROCESS_DATE}")
     publish = spark_submit("publish_serving", "serving/publish_postgres.py", f"--date {PROCESS_DATE}")
     gold >> marts >> publish
+
+    # Lá (leaf) của DAG: thành công chỉ khi mọi nguồn thành công -> run báo đỏ nếu có nguồn lỗi
+    sources_ok = EmptyOperator(task_id="sources_ok", trigger_rule="all_success")
 
     for source in SOURCES:
         with TaskGroup(group_id=source) as source_group:
@@ -106,4 +120,4 @@ with DAG(
                 "silver", "silver/job_postings.py", f"--source {source} --date {PROCESS_DATE}"
             )
             crawled >> bronze >> silver
-        check_spark >> source_group >> gold
+        check_spark >> source_group >> [gold, sources_ok]

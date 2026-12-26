@@ -1,5 +1,6 @@
 # Airflow 3 + Docker CLI.
-# requests / boto3 / jsonschema (crawler cần) đã có sẵn trong image chính thức.
+# Thư viện crawler cần (requests, boto3, jsonschema, beautifulsoup4, lxml) đã có sẵn trong image chính thức.
+# Không tự pip install lại: sẽ hạ/nâng phiên bản và phá ràng buộc của các provider đi kèm.
 FROM apache/airflow:3.3.2-python3.12
 
 # Docker CLI để task gọi `docker exec` vào container spark (chạy spark-submit ở local mode).

@@ -74,9 +74,10 @@ def chart_specs() -> list[dict]:
     """Mỗi phần tử: một chart. row/width dùng để xếp bố cục (lưới 12 cột)."""
     return [
         # --- Hàng 1: KPI
-        {"name": "Tin đang tuyển", "dataset": "mart_overview", "row": 1, "width": 3, "height": 22,
-         "params": {"viz_type": "big_number_total", "metric": metric("MAX(active_jobs)", "Tin đang tuyển"),
-                    "y_axis_format": "SMART_NUMBER"}},
+        {"name": "Tin đang tuyển (đã gộp tin trùng)", "dataset": "mart_overview", "row": 1, "width": 3,
+         "height": 22,
+         "params": {"viz_type": "big_number_total", "metric": metric("MAX(unique_active_jobs)", "Tin đang tuyển"),
+                    "y_axis_format": ",d"}},
         {"name": "Công ty đang tuyển", "dataset": "mart_overview", "row": 1, "width": 3, "height": 22,
          "params": {"viz_type": "big_number_total", "metric": metric("MAX(companies_hiring)", "Công ty"),
                     "y_axis_format": "SMART_NUMBER"}},
@@ -135,6 +136,19 @@ def chart_specs() -> list[dict]:
                     "metrics": [metric("SUM(jobs_posted)", "Số tin")], "groupby": ["source"],
                     "row_limit": 1000, "stack": "Stack", "show_legend": True,
                     "y_axis_format": "SMART_NUMBER", "x_axis_time_format": "%d/%m"}},
+        # --- Hàng 5: so sánh nguồn
+        {"name": "So sánh nguồn dữ liệu", "dataset": "mart_source_overview", "row": 5, "width": 12, "height": 35,
+         "params": {"viz_type": "table", "query_mode": "aggregate",
+                    "groupby": ["source"],
+                    "metrics": [metric("SUM(active_jobs)", "Tin đang tuyển"),
+                                metric("MAX(pct_with_salary)", "% công khai lương"),
+                                metric("MAX(median_salary_vnd) / 1000000.0", "Lương trung vị (triệu)"),
+                                metric("SUM(jobs_with_skills)", "Tin có kỹ năng"),
+                                metric("SUM(also_on_other_sources)", "Cũng đăng ở nguồn khác")],
+                    "timeseries_limit_metric": metric("SUM(active_jobs)", "Tin đang tuyển"),
+                    "order_desc": True, "row_limit": 100, "show_cell_bars": True,
+                    "column_config": {"% công khai lương": {"d3NumberFormat": ",.1f"},
+                                      "Lương trung vị (triệu)": {"d3NumberFormat": ",.1f"}}}},
     ]
 
 
@@ -229,7 +243,8 @@ def main() -> None:
         "position_json": json.dumps(build_layout(specs)),
         "json_metadata": json.dumps({"color_scheme": "supersetColors", "refresh_frequency": 0}),
     })
-    print(f"Xong: http://localhost:8088/superset/dashboard/{DASHBOARD_SLUG}/")
+    host_port = os.environ.get("SUPERSET_HOST_PORT", "8088")
+    print(f"Xong: http://localhost:{host_port}/superset/dashboard/{DASHBOARD_SLUG}/")
 
 
 if __name__ == "__main__":

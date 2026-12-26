@@ -6,8 +6,7 @@
 #   orchestration  airflow (api-server, scheduler, dag-processor)
 #                  -> docker compose --profile compute --profile orchestration up -d
 #   serving        superset                                   -> docker compose --profile serving up -d
-#
-# Các giai đoạn sau sẽ thêm: discord bot (serving), selenium (crawl).
+#   bot            discord bot (cần profile compute cho Trino) -> docker compose --profile compute --profile bot up -d
 
 name: vietjob
 
@@ -185,7 +184,8 @@ services:
       - -c
       - |
         mkdir -p /opt/airflow/logs && chown -R 50000:0 /opt/airflow/logs
-        exec /entrypoint airflow version
+        # Entrypoint migrate DB + tạo admin, rồi tạo pool cho các task Spark (idempotent)
+        exec /entrypoint bash -c "airflow version && airflow pools set spark_local 1 'Spark local mode: 1 job moi luc'"
     environment:
       <<: *airflow-env
       _AIRFLOW_DB_MIGRATE: "true"
@@ -256,6 +256,7 @@ services:
         SUPERSET_DB_PASSWORD: ${SUPERSET_DB_PASSWORD}
         SUPERSET_ADMIN_USER: ${SUPERSET_ADMIN_USER}
         SUPERSET_ADMIN_PASSWORD: ${SUPERSET_ADMIN_PASSWORD}
+        SUPERSET_HOST_PORT: ${SUPERSET_HOST_PORT:-8088}
         SERVING_DB_PASSWORD: ${SERVING_DB_PASSWORD}   # cho bootstrap_dashboard.py tạo connection
       volumes:
         - ./docker/superset/superset_config.py:/app/pythonpath/superset_config.py:ro
@@ -278,7 +279,7 @@ services:
   superset:
     <<: *superset-common
     ports:
-      - "8088:8088"
+      - "${SUPERSET_HOST_PORT:-8088}:8088"
     healthcheck:
       test: ["CMD", "curl", "-fs", "http://localhost:8088/health"]
       interval: 15s
@@ -290,6 +291,20 @@ services:
         condition: service_completed_successfully
     mem_limit: 1g
     restart: unless-stopped
+
+  discord-bot:
+    # Profile riêng: cần token Discord và Trino (profile compute) mới hoạt động
+    profiles: ["bot"]
+    build: ./bot
+    image: vietjob/discord-bot:1.0
+    environment:
+      DISCORD_BOT_TOKEN: ${DISCORD_BOT_TOKEN:-}
+      DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:-}
+      TRINO_HOST: trino
+      TRINO_PORT: "8080"
+    mem_limit: 256m
+    # on-failure: khi chưa có token, bot tự thoát sạch (mã 0) và không bị khởi động lại liên tục
+    restart: on-failure
 
 volumes:
   minio-data:
