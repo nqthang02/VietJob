@@ -34,6 +34,9 @@ x-airflow-common: &airflow-common
     AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
     AWS_REGION: us-east-1
     SPARK_CONTAINER: vietjob-spark-1
+    # ---- kho crawl trên GitHub cho những ngày máy tắt ----
+    CRAWL_ARCHIVE_KEY: ${CRAWL_ARCHIVE_KEY:-}
+    CRAWL_ARCHIVE_REPO: ${CRAWL_ARCHIVE_REPO:-}
     # ---- báo lỗi pipeline ----
     DISCORD_ALERT_WEBHOOK_URL: ${DISCORD_ALERT_WEBHOOK_URL:-}
     AIRFLOW__API__BASE_URL: http://localhost:8081   # để link log trong thông báo mở được từ máy host
@@ -141,7 +144,9 @@ services:
   # ---------------------------------------------------------------- compute
   spark:
     profiles: ["compute"]
-    build: ./docker/spark
+    build:
+      context: ./docker/spark
+      target: runtime
     image: vietjob/spark:3.5.5
     # Container "chờ sẵn"; job được chạy bằng: docker compose exec spark spark-submit ...
     command: ["tail", "-f", "/dev/null"]
@@ -160,6 +165,20 @@ services:
         condition: service_healthy
     mem_limit: 2g
     restart: unless-stopped
+
+  spark-test:
+    # Test các job Spark: docker compose --profile test run --rm spark-test
+    profiles: ["test"]
+    build:
+      context: ./docker/spark
+      target: test
+    image: vietjob/spark-test:3.5.5
+    network_mode: none   # không có mạng -> test không thể chạm tới MinIO, Metastore hay Postgres thật
+    volumes:
+      - ./spark_jobs:/opt/vietjob/spark_jobs:ro
+      - ./tests:/opt/vietjob/tests:ro
+      - ./pytest.ini:/opt/vietjob/pytest.ini:ro
+    mem_limit: 1536m
 
   trino:
     profiles: ["compute"]
@@ -306,8 +325,7 @@ services:
       TRINO_HOST: trino
       TRINO_PORT: "8080"
     mem_limit: 256m
-    # on-failure: khi chưa có token, bot tự thoát sạch (mã 0) và không bị khởi động lại liên tục
-    restart: on-failure
+    restart: unless-stopped   # tự bật lại khi Docker khởi động lại
 
 volumes:
   minio-data:

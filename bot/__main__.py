@@ -7,7 +7,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
-import sys
+import threading
 
 from bot import queries
 from bot.text import format_million, format_salary
@@ -45,9 +45,9 @@ def main() -> None:
 
     token = os.environ.get("DISCORD_BOT_TOKEN", "").strip()
     if not token:
-        # Thoát sạch (mã 0) để Docker không khởi động lại liên tục khi chưa cấu hình
+        # Đứng chờ thay vì thoát, để Docker không khởi động lại liên tục khi chưa cấu hình
         logging.warning("Chưa có DISCORD_BOT_TOKEN trong .env -> bot không khởi động. Xem docs/setup.md.")
-        sys.exit(0)
+        threading.Event().wait()
 
     from bot.commands import VietJobBot  # import muộn: chế độ --check không cần thư viện discord
 

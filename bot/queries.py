@@ -35,7 +35,7 @@ def fetch_all(sql: str, params: list | None = None) -> list[dict]:
         cur = conn.cursor()
         cur.execute(sql, params or [])
         columns = [d[0] for d in cur.description]
-        return [dict(zip(columns, row)) for row in cur.fetchall()]
+        return [dict(zip(columns, row, strict=True)) for row in cur.fetchall()]
 
 
 def _limit(n: int) -> int:

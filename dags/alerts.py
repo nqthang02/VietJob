@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 
 import requests
 
@@ -37,6 +38,12 @@ def send(title: str, description: str, url: str | None = None) -> bool:
     if not response.ok:
         log.error("Discord từ chối thông báo: HTTP %s", response.status_code)
     return response.ok
+
+
+def summarize_output(lines: list[str], limit: int = 12) -> str:
+    """Vài dòng cuối có ý nghĩa trong output của một job Spark (bỏ log Spark và stack trace)."""
+    noise = re.compile(r"^\s*$|^\s+at |^\s+File |^\d\d/\d\d/\d\d \d\d:|^Traceback|^\s*\.\.\. \d+ more|log level|setLogLevel")
+    return "\n".join([line.rstrip()[:300] for line in lines if not noise.search(line)][-limit:])
 
 
 def task_failed(context: dict) -> None:

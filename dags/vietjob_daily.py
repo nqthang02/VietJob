@@ -5,19 +5,21 @@ Mỗi sáng: crawl tin tuyển dụng IT từ nhiều nguồn -> Bronze -> Silve
 
 ```
              ┌► [vietnamworks: crawl ─► bronze ─► silver] ─┐
-check_spark ─┼► [itviec:       crawl ─► bronze ─► silver] ─┼─► gold ─► marts ─► publish_serving
+check_spark ─┼► [itviec:       crawl ─► bronze ─► silver] ─┼─► gold ─► marts ─► quality_check ─► publish_serving
              └► [careerviet:   crawl ─► bronze ─► silver] ─┤
                                                            └─► sources_ok
 ```
 
 - **crawl** (Python, chạy trong Airflow): lấy dữ liệu nguồn, kiểm tra JSON Schema,
-  ghi `s3://landing/...`; bản ghi lỗi vào `s3://quarantine/...`. Task fail nếu > 20% bản ghi lỗi.
+  ghi `s3://landing/...`; bản ghi lỗi vào `s3://quarantine/...`. Task fail nếu > 20% bản ghi lỗi
+  hoặc số tin tụt hơn một nửa so với lần trước; khi đó dữ liệu landing cũ được giữ nguyên.
   Các nguồn crawl song song (khác website, không ảnh hưởng nhau).
 - **bronze / silver / gold / marts / publish** (Spark): `docker exec` vào container `spark`,
   dùng pool `spark_local` (1 slot) -> mỗi lúc chỉ một job Spark, tránh tràn RAM container.
 - **Một nguồn lỗi không chặn cả pipeline**: gold vẫn chạy với các nguồn còn lại
   (trigger_rule `all_done`); tin của nguồn lỗi giữ trạng thái của lần crawl thành công gần nhất.
   Task **sources_ok** fail khi có nguồn lỗi -> cả run vẫn hiện màu đỏ, lỗi không bị che giấu.
+- **archive_sync -> archive_load**: bù những ngày máy tắt từ kho crawl trên GitHub (`crawlers/archive.py`).
 - **Báo lỗi**: task hết lượt thử lại hoặc run treo quá 2 giờ -> gửi vào kênh Discord riêng qua webhook
   (`DISCORD_ALERT_WEBHOOK_URL`, xem `dags/alerts.py`).
 - Mọi bước idempotent theo ngày xử lý -> có thể **Clear** để chạy lại an toàn.
@@ -36,10 +38,12 @@ import os
 from datetime import timedelta
 
 import pendulum
-from alerts import run_failed, task_failed
 from airflow.providers.standard.operators.bash import BashOperator
 from airflow.providers.standard.operators.empty import EmptyOperator
 from airflow.sdk import DAG, Param, TaskGroup, task
+
+from alerts import run_failed, send, task_failed
+from spark_job import SparkJobOperator
 
 # Thêm nguồn: hiện thực crawler + parser Silver rồi thêm tên vào đây.
 SOURCES = ["vietnamworks", "itviec", "careerviet"]
@@ -56,10 +60,12 @@ def local_date(dt) -> str:
     return pendulum.instance(dt).in_timezone(LOCAL_TZ).to_date_string()
 
 
-def spark_submit(task_id: str, job: str, args: str, **kwargs) -> BashOperator:
-    return BashOperator(
+def spark_submit(task_id: str, job: str, *args: str, **kwargs) -> SparkJobOperator:
+    return SparkJobOperator(
         task_id=task_id,
-        bash_command=f"docker exec {SPARK_CONTAINER} spark-submit spark_jobs/{job} {args}",
+        container=SPARK_CONTAINER,
+        job=job,
+        job_args=[*args, "--date", PROCESS_DATE],
         execution_timeout=timedelta(minutes=30),
         pool=SPARK_POOL,
         **kwargs,
@@ -82,6 +88,10 @@ with DAG(
             None, type=["null", "string"], format="date",
             description="Để trống = ngày hôm nay (giờ VN). Điền YYYY-MM-DD để xử lý lại ngày cũ.",
         ),
+        "allow_volume_drop": Param(
+            False, type="boolean",
+            description="Chấp nhận nguồn có số tin giảm hơn một nửa (mặc định coi là crawl thiếu và dừng nguồn đó).",
+        ),
     },
     default_args={
         "owner": "vietjob",
@@ -102,29 +112,51 @@ with DAG(
     )
 
     @task(retries=2, retry_delay=timedelta(minutes=5), execution_timeout=timedelta(minutes=20))
-    def crawl(source: str, crawl_date: str) -> dict:
+    def crawl(source: str, crawl_date: str, allow_volume_drop: str) -> dict:
         # Import trong hàm: dag-processor parse DAG nhanh, không phụ thuộc thư viện crawler
         from crawlers.pipeline import run
 
-        return run(source, crawl_date)
+        return run(source, crawl_date, allow_volume_drop=allow_volume_drop == "True")
 
     # all_done: chạy cả khi một nguồn lỗi, miễn là các nhánh nguồn đã kết thúc
-    gold = spark_submit("gold", "gold/build_star_schema.py", f"--date {PROCESS_DATE}", trigger_rule="all_done")
-    marts = spark_submit("marts", "gold/build_marts.py", f"--date {PROCESS_DATE}")
-    publish = spark_submit("publish_serving", "serving/publish_postgres.py", f"--date {PROCESS_DATE}")
-    gold >> marts >> publish
+    gold = spark_submit("gold", "gold/build_star_schema.py", trigger_rule="all_done")
+    marts = spark_submit("marts", "gold/build_marts.py")
+    quality = spark_submit("quality_check", "quality/check_gold.py")
+    publish = spark_submit("publish_serving", "serving/publish_postgres.py")
+    gold >> marts >> quality >> publish
 
-    # Lá (leaf) của DAG: thành công chỉ khi mọi nguồn thành công -> run báo đỏ nếu có nguồn lỗi
-    sources_ok = EmptyOperator(task_id="sources_ok", trigger_rule="all_success")
+    # Ngày máy tắt: lấy bản crawl do GitHub Actions lưu hộ. Không có gì để bù -> bỏ qua, không ảnh hưởng bước sau
+    @task.short_circuit(ignore_downstream_trigger_rules=False, retries=2, execution_timeout=timedelta(minutes=20))
+    def archive_sync(process_date: str) -> list[str]:
+        from crawlers.archive import sync
+
+        return sync(process_date, on_reject=lambda reason: send("⚠️ Bỏ qua một ngày trong kho crawl", reason))
+
+    @task
+    def archive_mark_loaded(batches: list[str]) -> None:
+        from crawlers.archive import mark_loaded
+
+        mark_loaded(batches)
+
+    archive_batches = archive_sync(PROCESS_DATE)
+    archive_load = spark_submit("archive_load", "backfill.py",
+                                "--batches", "{{ ti.xcom_pull(task_ids='archive_sync') | join(',') }}")
+    archive_loaded = archive_mark_loaded(archive_batches)
+    check_spark >> archive_batches >> archive_load >> archive_loaded
+    archive_load >> gold
+
+    # Lá (leaf) của DAG: chỉ thành công khi không nguồn nào lỗi -> run báo đỏ nếu có nguồn lỗi
+    sources_ok = EmptyOperator(task_id="sources_ok", trigger_rule="none_failed")
+    archive_loaded >> sources_ok
 
     for source in SOURCES:
         with TaskGroup(group_id=source) as source_group:
-            crawled = crawl.override(task_id="crawl")(source, PROCESS_DATE)
+            crawled = crawl.override(task_id="crawl")(source, PROCESS_DATE, "{{ params.allow_volume_drop }}")
             bronze = spark_submit(
-                "bronze", "bronze/ingest_landing.py", f"--source {source} --date {PROCESS_DATE}"
+                "bronze", "bronze/ingest_landing.py", "--source", source
             )
             silver = spark_submit(
-                "silver", "silver/job_postings.py", f"--source {source} --date {PROCESS_DATE}"
+                "silver", "silver/job_postings.py", "--source", source
             )
             crawled >> bronze >> silver
         check_spark >> source_group >> [gold, sources_ok]
