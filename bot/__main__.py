@@ -22,12 +22,14 @@ def check() -> None:
     print("top-skills:", [(r["skill_name"], r["active_jobs"]) for r in queries.top_skills(5)])
     print("skill SQL:", queries.skill_stats("sql"))
     print("salary:", [(r["job_level"], format_million(r["median_salary_vnd"])) for r in queries.salary_by_level()])
-    result = queries.find_jobs("python", "hcm")
-    print(f"jobs python @ hcm -> cities={result['cities']}, {len(result['jobs'])} tin")
-    for job in result["jobs"][:5]:
+    vocab = queries.load_vocabulary()
+    print(f"từ điển: {len(vocab.skills)} kỹ năng, {len(vocab.roles)} chức danh, {len(vocab.cities)} tỉnh/thành")
+    title, (cities, _) = vocab.understand_title("data ennnginer"), vocab.understand_city("hcm")
+    jobs = queries.find_jobs(title=title.value, cities=cities)
+    print(f"jobs 'data ennnginer' @ hcm -> {title.value} @ {cities}: {len(jobs)} tin")
+    for job in jobs[:5]:
         print("  ", job["title"], "|", job["company_name"], "|",
               format_salary(job["salary_min_vnd"], job["salary_max_vnd"]), "|", job["source"])
-    print("similar 'pyth':", queries.similar_skills("pyth"))
     print("SQL injection thử:", queries.skill_stats("x' OR '1'='1"))  # phải trả về None
 
 

@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import os
 from contextlib import closing
-from functools import lru_cache
 
 from trino.dbapi import connect
 
-from bot.text import resolve_cities, whole_word_pattern
+from bot.search import Vocabulary
+from bot.text import whole_word_pattern
 
 MAX_ROWS = 25
 # Số tin tối đa cho một lần tìm (bot chia thành nhiều trang)
@@ -64,60 +64,82 @@ def skill_stats(skill: str) -> dict | None:
     return rows[0] if rows else None
 
 
-def similar_skills(text: str, n: int = 5) -> list[str]:
-    rows = fetch_all(
-        f"SELECT skill_name FROM dim_skill WHERE lower(skill_name) LIKE lower(?) "
-        f"ORDER BY total_postings DESC LIMIT {_limit(n)}",
-        [f"%{text.strip()}%"],
+def skill_stats_or_empty(skill: str) -> dict:
+    return skill_stats(skill) or {}
+
+
+def load_vocabulary() -> Vocabulary:
+    """Từ khóa có thật trong dữ liệu đang tuyển, dùng để gợi ý và sửa lỗi chính tả."""
+    # Bỏ kỹ năng chỉ có 1 tin: phần lớn là cách viết lạ hoặc sai, không nên lấy làm chuẩn để sửa theo
+    skills = fetch_all("SELECT skill_name FROM mart_skill_demand WHERE active_jobs >= 2 ORDER BY demand_rank")
+    jobs = fetch_all("SELECT title, job_function FROM fact_job_posting WHERE is_active")
+    cities = fetch_all("SELECT city FROM mart_location_demand ORDER BY demand_rank")
+    functions = [j["job_function"] for j in jobs if j["job_function"]]
+    return Vocabulary.build(
+        skills=[s["skill_name"] for s in skills],
+        titles=[f"{j['title']} | {j['job_function'] if is_specific(j['job_function']) else ''}" for j in jobs],
+        functions=functions,
+        cities=[c["city"] for c in cities],
     )
-    return [r["skill_name"] for r in rows]
+
+
+def is_specific(job_function: str | None) -> bool:
+    """Nhóm gộp nhiều nghề ("Data Engineer/Data Analyst/AI") không cho biết tin thuộc nghề nào."""
+    return bool(job_function) and "/" not in job_function
 
 
 def salary_by_level() -> list[dict]:
     return fetch_all("SELECT * FROM mart_salary_by_level ORDER BY level_order")
 
 
-@lru_cache(maxsize=1)
-def known_cities() -> tuple[str, ...]:
-    return tuple(r["city"] for r in fetch_all("SELECT city FROM dim_location"))
+# Cấp bậc nhận ra được từ tiêu đề, cho các nguồn không ghi cấp bậc (ITviec, phần lớn CareerViet)
+LEVEL_TITLE_PATTERNS = {
+    "Intern": r"\bintern(ship)?s?\b|thực tập",
+    "Fresher": r"\bfreshers?\b|mới tốt nghiệp",
+}
 
 
-def find_jobs(keyword: str, city: str | None = None) -> dict:
-    """Mọi tin đang tuyển có kỹ năng HOẶC tiêu đề khớp từ khóa, lọc theo tỉnh/thành nếu có.
+def find_jobs(title: str | None = None, skill: str | None = None, cities: list[str] | None = None,
+              level: str | None = None) -> list[dict]:
+    """Tin đang tuyển thỏa MỌI điều kiện được truyền vào (cần ít nhất một điều kiện).
 
-    Tìm cả tiêu đề vì CareerViet không có dữ liệu kỹ năng, và để gõ được chức danh ("Data Engineer").
+    - title: khớp nguyên từ trong tiêu đề hoặc nhóm nghề
+    - skill: có trong danh sách kỹ năng hoặc được nhắc trong tiêu đề (CareerViet không có dữ liệu kỹ năng)
+    - level: theo cấp bậc của nguồn; Intern/Fresher nhận thêm từ tiêu đề
     Trả về toàn bộ kết quả trong một lần truy vấn -> các trang bot hiển thị không lặp tin nhau.
     Tin trùng (cùng canonical_job_key) chỉ giữ một bản.
     """
-    params: list = [keyword.strip(), whole_word_pattern(keyword)]
-    city_filter = ""
-    cities: list[str] = []
-    if city:
-        cities = resolve_cities(city, list(known_cities()))
-        if not cities:
-            return {"jobs": [], "cities": [], "unknown_city": True}
+    conditions, params = [], []
+    if title:
+        conditions.append("""(regexp_like(lower(f.title), ?)
+               OR (strpos(f.job_function, '/') = 0 AND regexp_like(lower(f.job_function), ?)))""")
+        params += [whole_word_pattern(title)] * 2
+    if skill:
+        conditions.append("""(regexp_like(lower(f.title), ?) OR EXISTS (
+                   SELECT 1 FROM bridge_job_skill bs JOIN dim_skill s ON s.skill_key = bs.skill_key
+                   WHERE bs.job_key = f.job_key AND lower(s.skill_name) = lower(?)))""")
+        params += [whole_word_pattern(skill), skill.strip()]
+    if cities:
         placeholders = ", ".join("?" for _ in cities)
-        city_filter = f"""
-          AND EXISTS (
-            SELECT 1 FROM bridge_job_location bl2
-            JOIN dim_location l2 ON l2.location_key = bl2.location_key
-            WHERE bl2.job_key = f.job_key AND l2.city IN ({placeholders}))"""
+        conditions.append(f"""EXISTS (
+                   SELECT 1 FROM bridge_job_location bl2 JOIN dim_location l2 ON l2.location_key = bl2.location_key
+                   WHERE bl2.job_key = f.job_key AND l2.city IN ({placeholders}))""")
         params += cities
+    if level:
+        pattern = LEVEL_TITLE_PATTERNS.get(level)
+        conditions.append("(f.job_level = ? OR regexp_like(lower(f.title), ?))" if pattern else "f.job_level = ?")
+        params += [level, pattern] if pattern else [level]
+    if not conditions:
+        raise ValueError("Cần ít nhất một điều kiện tìm kiếm")
 
-    rows = fetch_all(
+    return fetch_all(
         f"""
         WITH matched AS (
             SELECT f.*, row_number() OVER (
                        PARTITION BY f.canonical_job_key
                        ORDER BY f.salary_mid_vnd DESC NULLS LAST, f.job_key) AS copy_no
             FROM fact_job_posting f
-            WHERE f.is_active
-              AND (EXISTS (
-                      SELECT 1 FROM bridge_job_skill bs
-                      JOIN dim_skill s ON s.skill_key = bs.skill_key
-                      WHERE bs.job_key = f.job_key AND lower(s.skill_name) = lower(?))
-                   OR regexp_like(lower(f.title), ?))
-              {city_filter}
+            WHERE f.is_active AND {" AND ".join(conditions)}
         ),
         locations AS (
             SELECT bl.job_key, array_join(array_sort(array_agg(DISTINCT l.city)), ', ') AS cities
@@ -136,4 +158,3 @@ def find_jobs(keyword: str, city: str | None = None) -> dict:
         """,
         params,
     )
-    return {"jobs": rows, "cities": cities, "unknown_city": False}

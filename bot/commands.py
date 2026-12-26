@@ -8,12 +8,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import time
 
 import discord
 from discord import app_commands
+from discord.ext import tasks
 
 from bot import queries
-from bot.text import format_million, format_salary, page_count, truncate
+from bot.search import Match, Vocabulary, suggest
+from bot.text import format_million, format_salary, page_count, resolve_cities, truncate
 
 log = logging.getLogger(__name__)
 
@@ -103,13 +106,45 @@ class JobPager(discord.ui.View):
                 log.info("Không khóa được nút lật trang (tin nhắn đã bị xóa hoặc hết hạn)")
 
 
+VOCABULARY_MAX_AGE_SECONDS = 30 * 60
+Text = app_commands.Range[str, 1, 60]
+
+
+class VocabularyCache:
+    """Giữ từ điển trong bộ nhớ: gợi ý khi đang gõ phải trả lời trong 3 giây, không kịp hỏi Trino mỗi phím."""
+
+    def __init__(self) -> None:
+        self.current = Vocabulary()
+        self.loaded_at: float | None = None
+        self._lock = asyncio.Lock()
+
+    async def fresh(self) -> Vocabulary:
+        async with self._lock:
+            if self.loaded_at is None or time.monotonic() - self.loaded_at > VOCABULARY_MAX_AGE_SECONDS:
+                self.current = await asyncio.to_thread(queries.load_vocabulary)
+                self.loaded_at = time.monotonic()
+                log.info("Đã nạp từ điển: %d kỹ năng, %d chức danh, %d tỉnh/thành", len(self.current.skills),
+                         len(self.current.roles), len(self.current.cities))
+        return self.current
+
+
 class VietJobBot(discord.Client):
     def __init__(self) -> None:
-        super().__init__(intents=discord.Intents.default())
+        # Bot nhắc lại chữ người dùng gõ -> tắt mention để không ai lợi dụng bot gọi @everyone
+        super().__init__(intents=discord.Intents.default(), allowed_mentions=discord.AllowedMentions.none())
         self.tree = app_commands.CommandTree(self)
+        self.vocabulary = VocabularyCache()
+
+    @tasks.loop(minutes=1)
+    async def refresh_vocabulary(self) -> None:
+        try:
+            await self.vocabulary.fresh()
+        except Exception as exc:  # Trino chưa sẵn sàng -> phút sau thử lại, tiếp tục dùng từ điển cũ
+            log.warning("Chưa nạp được từ điển gợi ý: %s", exc)
 
     async def setup_hook(self) -> None:
-        register_commands(self.tree)
+        register_commands(self.tree, self.vocabulary)
+        self.refresh_vocabulary.start()
         guild_id = os.environ.get("DISCORD_GUILD_ID")
         if guild_id:
             # Đồng bộ vào một server cụ thể: có hiệu lực ngay (đồng bộ toàn cục mất tới 1 giờ)
@@ -127,46 +162,118 @@ class VietJobBot(discord.Client):
 async def run_query(interaction: discord.Interaction, func, *args):
     """Chạy truy vấn trong thread; lỗi -> báo người dùng một câu dễ hiểu, chi tiết ghi vào log."""
     try:
+        if asyncio.iscoroutinefunction(func):
+            return await func(*args)
         return await asyncio.to_thread(func, *args)
     except Exception:
-        log.exception("Truy vấn lỗi: %s%s", func.__name__, args)
+        log.exception("Truy vấn lỗi: %s", func.__name__)
         await interaction.followup.send("⚠️ Không truy vấn được dữ liệu lúc này (Trino chưa sẵn sàng?). Thử lại sau.")
         return None
 
 
-def register_commands(tree: app_commands.CommandTree) -> None:
-    @tree.command(name="jobs", description="Tìm tin đang tuyển theo kỹ năng hoặc chức danh, có thể lọc theo tỉnh/thành")
-    @app_commands.describe(skill="Kỹ năng hoặc chức danh, ví dụ: Python, SQL, Data Engineer",
-                           city="Tỉnh/thành, ví dụ: hcm, Hà Nội, da nang")
-    async def jobs(interaction: discord.Interaction, skill: app_commands.Range[str, 1, 60], city: str | None = None):
+def choices(values: list[str]) -> list[app_commands.Choice[str]]:
+    return [app_commands.Choice(name=v[:100], value=v[:100]) for v in values]
+
+
+def correction_note(typed: str, match: Match) -> str | None:
+    if not match.corrected:
+        return None
+    return f"🔎 Không có “{discord.utils.escape_markdown(typed)}”, đang hiện kết quả cho **{match.value}**."
+
+
+def not_understood(label: str, typed: str, match: Match) -> str:
+    text = f"Không tìm thấy {label} **{discord.utils.escape_markdown(typed)}** trong các tin đang tuyển."
+    if match.suggestions:
+        text += f" Có phải bạn muốn tìm: {', '.join(match.suggestions)}?"
+    return text
+
+
+async def search_jobs(cache: VocabularyCache, title: str | None, skill: str | None, city: str | None,
+                      level: str | None) -> tuple[str | None, list[dict], list[str]]:
+    """-> (tiêu đề kết quả hoặc None nếu không hiểu từ khóa, danh sách tin, các dòng thông báo)."""
+    vocab = await cache.fresh()
+    notes, cities = [], []
+    # So khớp gần đúng quét cả từ điển -> chạy trong thread để không làm khựng bot
+    if title:
+        match = await asyncio.to_thread(vocab.understand_title, title)
+        if not match.value:
+            return None, [], [not_understood("chức danh", title, match)]
+        notes.append(correction_note(title, match))
+        title = match.value
+    if skill:
+        match = await asyncio.to_thread(vocab.understand_skill, skill)
+        if not match.value:
+            return None, [], [not_understood("kỹ năng", skill, match)]
+        notes.append(correction_note(skill, match))
+        skill = match.value
+    if city:
+        cities, match = await asyncio.to_thread(vocab.understand_city, city)
+        if not cities:
+            return None, [], [not_understood("tỉnh/thành", city, match)]
+        notes.append(correction_note(city, match))
+    heading = " • ".join(filter(None, [title, skill, level, ", ".join(cities)]))
+    jobs = await asyncio.to_thread(queries.find_jobs, title, skill, cities, level)
+    return heading, jobs, [n for n in notes if n]
+
+
+def register_commands(tree: app_commands.CommandTree, cache: VocabularyCache) -> None:
+    @tree.command(name="jobs", description="Tìm việc theo chức danh, kỹ năng, nơi làm việc, cấp bậc (điền ít nhất một ô)")
+    @app_commands.describe(title="Chức danh, ví dụ: Data Engineer, Tester", skill="Kỹ năng, ví dụ: Python, SQL",
+                           city="Nơi làm việc, ví dụ: hcm, Hà Nội, da nang", level="Cấp bậc")
+    @app_commands.choices(level=choices(["Intern", "Fresher", "Experienced", "Manager", "Director"]))
+    async def jobs(interaction: discord.Interaction, title: Text | None = None, skill: Text | None = None,
+                   city: Text | None = None, level: str | None = None):
+        if not any((title, skill, city, level)):
+            await interaction.response.send_message(
+                "Điền ít nhất một ô nhé, ví dụ: `/jobs title:Data Engineer city:hcm`", ephemeral=True)
+            return
         await interaction.response.defer(thinking=True)
-        result = await run_query(interaction, queries.find_jobs, skill, city)
+        result = await run_query(interaction, search_jobs, cache, title, skill, city, level)
         if result is None:
             return
-        if result["unknown_city"]:
-            await interaction.followup.send(f"Không tìm thấy tỉnh/thành nào khớp với **{city}**.")
+        heading, found, notes = result
+        if heading is None:
+            await interaction.followup.send(notes[0])
             return
-        where = f" tại {', '.join(result['cities'])}" if result["cities"] else ""
-        if not result["jobs"]:
-            hints = await run_query(interaction, queries.similar_skills, skill)
-            hint = f" Có phải bạn muốn tìm: {', '.join(hints)}?" if hints else ""
-            await interaction.followup.send(f"Không có tin đang tuyển cho **{skill}**{where}.{hint}")
+        if not found:
+            await interaction.followup.send("\n".join(
+                [*notes, f"Không có tin nào thỏa mọi điều kiện: **{heading}**. Thử bỏ bớt một ô."]))
             return
-        pager = JobPager(f"Tin tuyển {skill}{where}", result["jobs"], interaction.user.id)
+        content = "\n".join(notes) or discord.utils.MISSING
+        pager = JobPager(heading, found, interaction.user.id)
         if pager.pages == 1:
-            await interaction.followup.send(embed=pager.embed())
+            await interaction.followup.send(content, embed=pager.embed())
             return
-        pager.message = await interaction.followup.send(embed=pager.embed(), view=pager, wait=True)
+        pager.message = await interaction.followup.send(content, embed=pager.embed(), view=pager, wait=True)
+
+    @jobs.autocomplete("title")
+    async def title_suggestions(_: discord.Interaction, current: str):
+        return choices(suggest(current, cache.current.roles))
+
+    @jobs.autocomplete("skill")
+    async def skill_suggestions(_: discord.Interaction, current: str):
+        return choices(suggest(current, cache.current.skills))
+
+    @jobs.autocomplete("city")
+    async def city_suggestions(_: discord.Interaction, current: str):
+        cities = cache.current.cities
+        return choices(resolve_cities(current, cities)[:25] or suggest(current, cities))
 
     @tree.command(name="skill", description="Thống kê một kỹ năng: số tin đang tuyển, lương trung vị, thứ hạng")
     @app_commands.describe(skill="Tên kỹ năng, ví dụ: Python")
     async def skill(interaction: discord.Interaction, skill: str):
         await interaction.response.defer(thinking=True)
-        stats = await run_query(interaction, queries.skill_stats, skill)
-        if stats is None:
-            hints = await run_query(interaction, queries.similar_skills, skill) or []
-            hint = f" Có phải bạn muốn tìm: {', '.join(hints)}?" if hints else ""
-            await interaction.followup.send(f"Không có dữ liệu cho kỹ năng **{skill}**.{hint}")
+        vocab = await run_query(interaction, cache.fresh)
+        if vocab is None:
+            return
+        match = await asyncio.to_thread(vocab.understand_skill, skill, True)
+        # Không có trong từ điển vẫn thử nguyên văn: từ điển bỏ qua kỹ năng chỉ có 1 tin
+        exact = await run_query(interaction, queries.skill_stats_or_empty, skill)
+        if exact is None:
+            return
+        stats = exact or (match.value and await run_query(interaction, queries.skill_stats, match.value))
+        if not stats:
+            await interaction.followup.send(not_understood("kỹ năng", skill, match))
             return
         median = format_million(stats["median_salary_vnd"])
         embed = discord.Embed(title=f"Kỹ năng: {stats['skill_name']}", color=COLOR)
@@ -175,7 +282,10 @@ def register_commands(tree: app_commands.CommandTree) -> None:
         embed.add_field(name="Lương trung vị",
                         value=f"{median} triệu/tháng" if median else "Chưa đủ dữ liệu",)
         embed.add_field(name="Số tin công khai lương", value=str(stats["jobs_with_salary"]))
-        await interaction.followup.send(embed=footer(embed))
+        note = None if exact else correction_note(skill, match)
+        await interaction.followup.send(note or discord.utils.MISSING, embed=footer(embed))
+
+    skill.autocomplete("skill")(skill_suggestions)
 
     @tree.command(name="top-skills", description="Các kỹ năng được tuyển nhiều nhất")
     @app_commands.describe(n="Số kỹ năng (1–25), mặc định 10")

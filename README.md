@@ -64,7 +64,7 @@ docker compose --profile compute --profile orchestration --profile serving up -d
 2. Tạo dashboard: `docker compose exec superset python /app/vietjob/bootstrap_dashboard.py`
 3. Mở dashboard tại http://localhost:8088/superset/dashboard/vietjob-market/
 4. (Tùy chọn) Discord bot: điền `DISCORD_BOT_TOKEN` trong `.env`, rồi `docker compose --profile compute --profile bot up -d`.
-   Lệnh trên Discord: `/jobs skill:Python city:hcm`, `/skill`, `/top-skills`, `/salary`, `/stats`.
+   Lệnh trên Discord: `/jobs title:Data Engineer city:hcm`, `/skill`, `/top-skills`, `/salary`, `/stats`.
 
 Chi tiết: [docs/setup.md](docs/setup.md). Sơ đồ kiến trúc dữ liệu, ERD star schema và quy tắc chuẩn hóa: [docs/data-model.md](docs/data-model.md).
 
