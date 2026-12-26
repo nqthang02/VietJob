@@ -6,7 +6,9 @@ Toàn bộ luồng do Airflow điều phối (DAG `vietjob_daily`, 07:00 hằng 
 
 ```mermaid
 flowchart LR
-    src["VietnamWorks API<br/>(các nguồn khác ở giai đoạn 5)"]
+    vnw["VietnamWorks<br/>API JSON"]
+    itv["ITviec<br/>HTML"]
+    cv["CareerViet<br/>HTML"]
     crawl["Crawler Python<br/>kiểm tra JSON Schema"]
 
     subgraph MINIO["MinIO — object storage"]
@@ -29,8 +31,9 @@ flowchart LR
     end
 
     superset["Apache Superset<br/>dashboard"]
+    bot["Discord bot<br/>/jobs /skill /stats"]
 
-    src --> crawl
+    vnw & itv & cv --> crawl
     crawl -- "hợp lệ" --> landing
     crawl -- "sai schema" --> quarantine
     landing -- "Spark: ingest" --> bronze
@@ -38,6 +41,7 @@ flowchart LR
     silver -- "Spark: star schema, marts" --> gold
     hms -. "metadata" .- LH
     gold -. "đọc" .-> trino
+    trino --> bot
     gold -- "Spark: publish Blue/Green" --> blue & green
     blue & green --> analytics --> superset
 
@@ -122,7 +126,8 @@ erDiagram
 
     fact_job_posting {
         string  job_key              PK "md5 của source và source_job_id"
-        string  source                  "nguồn crawl"
+        string  canonical_job_key       "cùng công ty + cùng tiêu đề = cùng một tin trên nhiều trang"
+        string  source                  "vietnamworks, itviec, careerviet"
         string  source_job_id           "mã tin phía nguồn (degenerate dimension)"
         string  title
         string  company_key          FK "NULL nếu tin ẩn danh"
@@ -138,13 +143,13 @@ erDiagram
         double  salary_max_vnd          "VND/tháng"
         double  salary_mid_vnd          "trung bình min và max, hoặc giá trị có sẵn"
         int     skill_count
-        boolean is_active               "thấy trong lần crawl gần nhất và chưa hết hạn"
+        boolean is_active               "có trong lần crawl thành công gần nhất của nguồn và chưa hết hạn"
         int     days_observed           "số ngày từ first_seen đến last_seen"
         string  job_url
     }
 
     dim_company {
-        string company_key    PK "md5 của tên công ty chuẩn hóa"
+        string company_key    PK "md5 của tên công ty đã bỏ từ chung (công ty, TNHH, Việt Nam, Co., Ltd...)"
         string company_name
         string company_size
         string[] sources         "danh sách nguồn có tin của công ty"
@@ -192,7 +197,8 @@ Cách đọc ký hiệu quan hệ: `||` đúng một, `|o` không hoặc một, 
 - **Role-playing dimension.** `dim_date` được nối 4 lần với fact theo 4 vai trò: ngày đăng, ngày hết hạn, ngày đầu tiên thấy, ngày gần nhất thấy. Chỉ cần một bảng ngày cho cả 4.
 - **Thuộc tính ít giá trị đặt thẳng trong fact.** `source`, `job_level`, `job_function` chỉ có vài giá trị, nên giữ ngay trong fact thay vì tạo thêm dim, giúp truy vấn đơn giản hơn. `source_job_id` là degenerate dimension: mã định danh không có thuộc tính đi kèm.
 - **Khóa là quan hệ logic, không có ràng buộc vật lý.** Iceberg không hỗ trợ foreign key, và các bảng ghi sang Postgres cũng không đặt FK. Tính toàn vẹn do pipeline đảm bảo: các khóa được sinh bằng cùng một hàm `md5`, và toàn bộ Gold được dựng lại đồng bộ trong một lần chạy. Đây là cách làm phổ biến trong data warehouse/lakehouse, vì kiểm tra FK khi ghi dữ liệu lớn rất tốn kém.
-- **Khóa sinh từ giá trị nghiệp vụ** (md5 của tên chuẩn hóa) thay vì số tự tăng. Rebuild bao nhiêu lần, cùng một công ty hay kỹ năng vẫn nhận cùng một khóa. Cùng một công ty xuất hiện trên nhiều nguồn cũng tự gộp thành một dòng.
+- **Khóa sinh từ giá trị nghiệp vụ** (md5 của tên chuẩn hóa) thay vì số tự tăng. Rebuild bao nhiêu lần, cùng một công ty hay kỹ năng vẫn nhận cùng một khóa. Cùng một công ty xuất hiện trên nhiều nguồn cũng tự gộp thành một dòng: trước khi băm, tên công ty được viết thường, bỏ dấu câu và bỏ các từ chung ("Công ty", "TNHH", "Cổ phần", "Việt Nam", "Co., Ltd", "JSC"...). Ví dụ "CÔNG TY TNHH CÔNG NGHỆ HUAWEI VIỆT NAM" và "Công ty TNHH Công nghệ Huawei Việt Nam" cho cùng một khóa.
+- **Tin trùng giữa các nguồn.** Một tin có thể được đăng trên nhiều trang. Mỗi bản vẫn là một dòng fact riêng (giữ nguyên grain theo nguồn, phục vụ so sánh nguồn), còn `canonical_job_key` (công ty chuẩn hóa + tiêu đề chuẩn hóa) cho phép đếm tin không trùng: `count(DISTINCT canonical_job_key)`. Khóa này gộp cả tin bị đăng lặp trong cùng một nguồn (công ty đăng lại cùng tiêu đề).
 - Bản sao trong Postgres (`serving_blue` / `serving_green`) có **đúng cấu trúc này**, trừ cột mảng `sources` được ghi thành chuỗi phân tách bằng dấu phẩy.
 
 ### Các bảng
@@ -227,11 +233,12 @@ Các bảng tổng hợp sẵn cho dashboard, tính trên tin đang tuyển. Lư
 
 | Mart | Nội dung |
 |---|---|
-| mart_overview | 1 dòng KPI: số tin, số công ty, % tin có lương, lương trung vị |
+| mart_overview | 1 dòng KPI: số tin, số tin sau khi gộp tin trùng, số công ty, % tin có lương, lương trung vị |
+| mart_source_overview | so sánh từng nguồn: số tin, % có lương, số tin có kỹ năng, số tin cũng đăng ở nguồn khác |
 | mart_skill_demand | số tin và lương trung vị theo kỹ năng, kèm `demand_rank` |
 | mart_location_demand | số tin, số tin Intern/Fresher, lương theo tỉnh/thành |
 | mart_salary_by_level | P25 / trung vị / P75 lương theo cấp bậc |
-| mart_job_function | số tin và lương theo nhóm nghề |
+| mart_job_function | số tin và lương theo nhóm nghề (chỉ nguồn có thông tin nhóm nghề) |
 | mart_top_companies | số tin theo công ty, kèm `demand_rank` |
 | mart_daily_postings | số tin đăng theo ngày và nguồn |
 
@@ -246,9 +253,24 @@ Các bảng tổng hợp sẵn cho dashboard, tính trên tin đang tuyển. Lư
 Mảng (ví dụ `dim_company.sources`) được ghi thành chuỗi phân tách bằng dấu phẩy.
 Rollback thủ công: tạo lại các view `analytics.*` trỏ về slot cũ (dữ liệu cũ vẫn còn nguyên ở slot đó).
 
+## Các nguồn dữ liệu
+
+| Nguồn | Cách lấy | Có | Không có |
+|---|---|---|---|
+| VietnamWorks | API JSON mà website gọi, lọc ngành CNTT | lương, kỹ năng, cấp bậc, kinh nghiệm, hạn nộp, nhóm nghề | |
+| ITviec | HTML trang danh sách `/it-jobs` | kỹ năng, nhóm nghề, hình thức làm việc | lương (ẩn sau đăng nhập), cấp bậc, hạn nộp |
+| CareerViet | HTML trang danh sách ngành CNTT - Phần mềm (không dùng `/api/*` vì robots.txt cấm) | lương (khoảng 1/3 số tin), hạn nộp | kỹ năng, nhóm nghề; cấp bậc chỉ có với tag "Mới tốt nghiệp / Thực tập" |
+| TopCV | **không thu thập** | | Trang dùng Cloudflare chặn bot; lách cơ chế này là vi phạm điều khoản nên không làm |
+
+Chỉ đọc trang danh sách, không mở trang chi tiết từng tin: tổng cộng khoảng 45 request mỗi ngày cho cả 3 nguồn.
+
 ## Hạn chế đã biết
 
-- **Lương:** khoảng 79% tin VietnamWorks để "Thương lượng", nên các thống kê lương chỉ dựa trên khoảng 20% số tin.
+- **Lương:** khoảng 79% tin VietnamWorks để "Thương lượng", ITviec ẩn hoàn toàn, nên các thống kê lương chỉ dựa trên một phần nhỏ số tin.
+- **Thông tin không đồng đều giữa các nguồn:** thống kê kỹ năng không gồm CareerViet, thống kê nhóm nghề không gồm CareerViet, và tên nhóm nghề của VietnamWorks và ITviec theo hai hệ phân loại khác nhau.
+- **Thời gian đăng của ITviec là xấp xỉ:** trang chỉ ghi "Posted 2 days ago", được quy đổi theo thời điểm crawl.
+- **Gộp tin trùng giữa các nguồn chỉ bắt được tin có tiêu đề giống nhau** sau chuẩn hóa. Cùng một vị trí nhưng mỗi trang đặt tiêu đề khác nhau thì vẫn bị tính là hai tin.
 - **Tên tỉnh/thành:** dữ liệu nguồn vẫn dùng tên tỉnh trước đợt sáp nhập 2025 (ví dụ Bình Dương, Hải Dương). Chưa quy đổi sang đơn vị hành chính mới.
+- **Tên công ty:** công ty có cả tên đầy đủ và tên thương hiệu ("Ngân hàng TMCP Quân Đội" = "MB Bank") chỉ được gộp nếu có trong bảng `COMPANY_ALIASES`; hiện mới có 6 ngân hàng.
 - **Top công ty:** có cả công ty headhunt (ví dụ Navigos Search) đăng tin thay cho khách hàng. Chưa tách loại công ty này ra.
 - **Kỹ năng:** chỉ gộp các biến thể phổ biến. Phần đuôi dài (khoảng 1.400 kỹ năng riêng biệt) vẫn còn nhiễu.

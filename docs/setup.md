@@ -88,12 +88,40 @@ docker compose exec spark spark-submit spark_jobs/gold/build_marts.py      --dat
 docker compose exec spark spark-submit spark_jobs/serving/publish_postgres.py --date 2026-11-30
 ```
 
+Thay `vietnamworks` bằng `itviec` hoặc `careerviet` cho các nguồn khác.
+
 **Test:** `.venv/Scripts/python -m pytest`
+
+## Discord bot
+
+1. Tạo bot tại https://discord.com/developers/applications → **Bot** → **Reset Token** → copy token.
+2. **OAuth2 → URL Generator:** scope chỉ tick `bot` + `applications.commands`; quyền: View Channels, Send Messages,
+   Embed Links, Use Slash Commands; Integration Type: Guild Install. Mở URL được tạo để mời bot vào server của bạn.
+3. Điền vào `.env` (không chia sẻ token cho ai):
+   ```
+   DISCORD_BOT_TOKEN=<token>
+   DISCORD_GUILD_ID=<ID server: bật Developer Mode, chuột phải tên server -> Copy Server ID>
+   ```
+   Có `DISCORD_GUILD_ID` thì slash command hiện ngay; không có thì đồng bộ toàn cục, mất tới 1 giờ.
+4. Chạy (bot cần Trino và dữ liệu Gold đã có):
+   ```bash
+   docker compose --profile compute --profile bot up -d
+   docker compose --profile bot run --rm discord-bot python -m bot --check   # thử truy vấn, không cần token
+   docker compose logs -f discord-bot                                          # xem bot đã đăng nhập chưa
+   ```
+
+| Lệnh | Tác dụng |
+|---|---|
+| `/jobs skill:Python city:hcm` | tin đang tuyển theo kỹ năng hoặc chức danh (`skill:Data Engineer`), 10 tin/trang, lật bằng nút Trước/Sau; lọc tỉnh/thành (gõ không dấu, viết tắt hcm/hn/dn được) |
+| `/skill skill:SQL` | số tin, thứ hạng, lương trung vị của một kỹ năng |
+| `/top-skills n:10` | các kỹ năng được tuyển nhiều nhất |
+| `/salary` | P25 / trung vị / P75 lương theo cấp bậc |
+| `/stats` | tổng quan thị trường và từng nguồn |
 
 ## Dừng / reset
 
 ```bash
-P="--profile compute --profile orchestration --profile serving"
+P="--profile compute --profile orchestration --profile serving --profile bot"
 docker compose $P stop     # dừng, giữ dữ liệu
 docker compose $P down     # xóa container, giữ volume
 docker compose $P down -v  # XÓA toàn bộ dữ liệu (MinIO, Postgres, log Airflow) -> init lại từ đầu
@@ -101,6 +129,9 @@ docker compose $P down -v  # XÓA toàn bộ dữ liệu (MinIO, Postgres, log A
 
 ## Lỗi thường gặp
 
+- **Superset báo `ports are not available ... 8088`**: cổng đã bị chương trình khác dùng. Đặt `SUPERSET_HOST_PORT=8089` trong `.env` rồi `up -d` lại.
+- **Job Gold báo `columns have types incompatible with the existing columns`**: Hive Metastore chặn đổi cấu trúc bảng.
+  Đã xử lý bằng `hive.metastore.disallow.incompatible.col.type.changes=false` trong `hive-site.xml`; nếu còn gặp, build lại image hive-metastore.
 - **Git Bash báo `C:/Program Files/Git/opt/...: no such file`**: Git Bash tự đổi đường dẫn bắt đầu bằng `/`.
   Thêm `MSYS_NO_PATHCONV=1` trước lệnh, hoặc dùng PowerShell.
 - **Đổi mật khẩu trong `.env` nhưng Postgres không nhận**: script tạo user/database chỉ chạy khi volume còn trống.
@@ -118,6 +149,9 @@ docker compose $P down -v  # XÓA toàn bộ dữ liệu (MinIO, Postgres, log A
   và thay entrypoint gốc (vốn `initSchema` mỗi lần start nên lỗi khi restart).
 - **Spark local mode**: một JVM đóng cả driver lẫn executor — đủ cho khối lượng tin tuyển dụng, tiết kiệm 2–3 GB RAM so với cluster.
 - **Airflow 3.3 + LocalExecutor**: không cần Celery/Redis; task chạy trong scheduler. Không bật triggerer vì chưa dùng deferrable operator.
+- **Pool `spark_local` (1 slot)**: các nguồn crawl song song, nhưng job Spark chạy lần lượt vì container Spark chỉ có 2 GB RAM. Pool được `airflow-init` tạo tự động.
+- **Không tự `pip install` thêm vào image Airflow**: image chính thức đã có `beautifulsoup4`, `lxml`; cài lại phiên bản khác sẽ phá ràng buộc của các provider đi kèm.
+- **Bot truy vấn Trino, không truy vấn Postgres**: bot cần dữ liệu chi tiết từng tin (fact + bridge), còn Postgres serving phục vụ dashboard. Mọi giá trị người dùng nhập được truyền bằng tham số `?` (prepared statement) để chống SQL injection.
 - **Airflow gọi Spark bằng `docker exec`**: không phải cài Java/Spark vào image Airflow, code job được mount sẵn vào container spark.
   Đánh đổi là phải mount `docker.sock` (Airflow có quyền điều khiển Docker), chỉ chấp nhận được ở môi trường dev local.
   Production sẽ dùng SparkKubernetesOperator / EMR / Spark Connect.
