@@ -11,6 +11,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 
+from bot.roles import ROLE_GROUPS, role_group
 from bot.text import resolve_cities, strip_accents
 
 MAX_SUGGESTIONS = 25  # giới hạn của Discord cho danh sách gợi ý
@@ -97,7 +98,9 @@ class Vocabulary:
     @classmethod
     def build(cls, skills: list[str], titles: list[str], functions: list[str], cities: list[str]) -> Vocabulary:
         vocab = cls(skills=skills, cities=cities, texts=[t.lower() for t in titles])
-        hits = {role: vocab.count(role) for role in role_names(functions)}
+        known = {strip_accents(name): name for group in ROLE_GROUPS for name in group}
+        names = known | {strip_accents(name): name for name in role_names(functions)}
+        hits = {role: vocab.count(role) for role in names.values()}
         vocab.roles = sorted((r for r, n in hits.items() if n), key=lambda r: -hits[r])
         words = Counter(w for text in vocab.texts for w in re.findall(r"[^\W\d_]{4,}", text))
         vocab.words = [w for w, n in words.most_common() if n >= 3]
@@ -125,6 +128,8 @@ class Vocabulary:
 
     def understand_title(self, text: str) -> Match:
         text = " ".join(text.split())
+        if group := role_group(text):  # tên nghề đã biết, kể cả gõ không dấu ("ky su du lieu")
+            return Match(next(n for n in group if strip_accents(n) == strip_accents(text)))
         if self.count(text):
             return Match(text)
         match = correct(text, self.roles)
@@ -143,6 +148,8 @@ class Vocabulary:
             return Match(shortcut)
         if skills_only:
             return correct(text, self.skills)
+        if role_group(text):
+            return self.understand_title(text)
         if self.count(text):
             return Match(text)
         match = correct(text, [*self.skills, *self.roles])

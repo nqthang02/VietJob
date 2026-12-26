@@ -15,6 +15,7 @@ from discord import app_commands
 from discord.ext import tasks
 
 from bot import queries
+from bot.roles import same_role_names
 from bot.search import Match, Vocabulary, suggest
 from bot.text import format_million, format_salary, page_count, resolve_cities, truncate
 
@@ -200,6 +201,9 @@ async def search_jobs(cache: VocabularyCache, title: str | None, skill: str | No
             return None, [], [not_understood("chức danh", title, match)]
         notes.append(correction_note(title, match))
         title = match.value
+        similar = [name for name in same_role_names(title)[1:] if vocab.count(name)]
+        if similar:
+            notes.append(f"➕ Tìm cả tên gọi tương tự: {', '.join(similar[:6])}{'…' if len(similar) > 6 else ''}")
     if skill:
         match = await asyncio.to_thread(vocab.understand_skill, skill)
         if not match.value:

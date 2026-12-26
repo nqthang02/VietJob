@@ -18,6 +18,7 @@ def test_role_names_split_and_clean():
 
 def test_roles_only_include_titles_with_real_jobs():
     assert VOCAB.roles[0] == "Data Engineer"        # nhiều tin nhất đứng đầu
+    assert "Kiểm thử" in VOCAB.roles and "Kỹ sư cầu nối" not in VOCAB.roles
     assert "Game Designer" not in VOCAB.roles
 
 
@@ -31,7 +32,7 @@ def test_roles_only_include_titles_with_real_jobs():
 ])
 def test_understand_title(typed, value, corrected):
     match = VOCAB.understand_title(typed)
-    assert (match.value, match.corrected) == (value, corrected)
+    assert ((match.value or "").lower(), match.corrected) == ((value or "").lower(), corrected)
 
 
 @pytest.mark.parametrize("typed, value, corrected", [

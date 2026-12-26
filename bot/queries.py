@@ -11,8 +11,8 @@ from contextlib import closing
 
 from trino.dbapi import connect
 
+from bot.roles import role_pattern
 from bot.search import Vocabulary
-from bot.text import whole_word_pattern
 
 MAX_ROWS = 25
 # Số tin tối đa cho một lần tìm (bot chia thành nhiều trang)
@@ -72,24 +72,15 @@ def load_vocabulary() -> Vocabulary:
     """Từ khóa có thật trong dữ liệu đang tuyển, dùng để gợi ý và sửa lỗi chính tả."""
     # Bỏ kỹ năng chỉ có 1 tin: phần lớn là cách viết lạ hoặc sai, không nên lấy làm chuẩn để sửa theo
     skills = fetch_all("SELECT skill_name FROM mart_skill_demand WHERE active_jobs >= 2 ORDER BY demand_rank")
-    jobs = fetch_all("SELECT title, job_function FROM fact_job_posting WHERE is_active")
+    jobs = fetch_all("SELECT title, job_function, source FROM fact_job_posting WHERE is_active")
     cities = fetch_all("SELECT city FROM mart_location_demand ORDER BY demand_rank")
     functions = [j["job_function"] for j in jobs if j["job_function"]]
     return Vocabulary.build(
         skills=[s["skill_name"] for s in skills],
-        titles=[f"{j['title']} | {j['job_function'] if is_specific(j['job_function']) else ''}" for j in jobs],
+        titles=[f"{j['title']} | {j['job_function'] if j['source'] == 'itviec' else ''}" for j in jobs],
         functions=functions,
         cities=[c["city"] for c in cities],
     )
-
-
-def is_specific(job_function: str | None) -> bool:
-    """Nhóm gộp nhiều nghề ("Data Engineer/Data Analyst/AI") không cho biết tin thuộc nghề nào."""
-    return bool(job_function) and "/" not in job_function
-
-
-def salary_by_level() -> list[dict]:
-    return fetch_all("SELECT * FROM mart_salary_by_level ORDER BY level_order")
 
 
 # Cấp bậc nhận ra được từ tiêu đề, cho các nguồn không ghi cấp bậc (ITviec, phần lớn CareerViet)
@@ -103,7 +94,7 @@ def find_jobs(title: str | None = None, skill: str | None = None, cities: list[s
               level: str | None = None) -> list[dict]:
     """Tin đang tuyển thỏa MỌI điều kiện được truyền vào (cần ít nhất một điều kiện).
 
-    - title: khớp nguyên từ trong tiêu đề hoặc nhóm nghề
+    - title: khớp nguyên từ trong tiêu đề, hoặc nhóm nghề của ITviec (các nguồn khác chia nhóm quá rộng), kể cả tên gọi khác của cùng nghề (bot/roles.py)
     - skill: có trong danh sách kỹ năng hoặc được nhắc trong tiêu đề (CareerViet không có dữ liệu kỹ năng)
     - level: theo cấp bậc của nguồn; Intern/Fresher nhận thêm từ tiêu đề
     Trả về toàn bộ kết quả trong một lần truy vấn -> các trang bot hiển thị không lặp tin nhau.
@@ -112,13 +103,13 @@ def find_jobs(title: str | None = None, skill: str | None = None, cities: list[s
     conditions, params = [], []
     if title:
         conditions.append("""(regexp_like(lower(f.title), ?)
-               OR (strpos(f.job_function, '/') = 0 AND regexp_like(lower(f.job_function), ?)))""")
-        params += [whole_word_pattern(title)] * 2
+               OR (f.source = 'itviec' AND regexp_like(lower(f.job_function), ?)))""")
+        params += [role_pattern(title)] * 2
     if skill:
         conditions.append("""(regexp_like(lower(f.title), ?) OR EXISTS (
                    SELECT 1 FROM bridge_job_skill bs JOIN dim_skill s ON s.skill_key = bs.skill_key
                    WHERE bs.job_key = f.job_key AND lower(s.skill_name) = lower(?)))""")
-        params += [whole_word_pattern(skill), skill.strip()]
+        params += [role_pattern(skill), skill.strip()]
     if cities:
         placeholders = ", ".join("?" for _ in cities)
         conditions.append(f"""EXISTS (

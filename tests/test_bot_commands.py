@@ -80,6 +80,11 @@ def test_city_only_and_no_note_when_spelled_right(run):
     assert not interaction.sent[0].content
 
 
+def test_similar_titles_are_announced(run):
+    interaction, _ = run("jobs", title="tester")
+    assert "Kiểm thử" in interaction.sent[0].content
+
+
 def test_empty_command_asks_for_input(run):
     interaction, calls = run("jobs")
     assert not calls and "ít nhất một ô" in interaction.private[0]

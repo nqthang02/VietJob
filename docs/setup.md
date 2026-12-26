@@ -112,7 +112,7 @@ Thay `vietnamworks` bằng `itviec` hoặc `careerviet` cho các nguồn khác.
 
 | Lệnh | Tác dụng |
 |---|---|
-| `/jobs title:Data Engineer skill:Python city:hcm level:Fresher` | tìm việc; ô nào cũng bỏ trống được, điền ít nhất một ô. Có gợi ý khi đang gõ, tự sửa lỗi chính tả, 10 tin/trang lật bằng nút Trước/Sau |
+| `/jobs title:Data Engineer skill:Python city:hcm level:Fresher` | tìm việc; ô nào cũng bỏ trống được, điền ít nhất một ô. Có gợi ý khi đang gõ, tự sửa lỗi chính tả, tự tìm tên gọi tương đương của cùng nghề (Data Engineer = Kỹ sư dữ liệu; bảng ở `bot/roles.py`), 10 tin/trang lật bằng nút Trước/Sau |
 | `/skill skill:SQL` | số tin, thứ hạng, lương trung vị của một kỹ năng |
 | `/top-skills n:10` | các kỹ năng được tuyển nhiều nhất |
 | `/salary` | P25 / trung vị / P75 lương theo cấp bậc |
