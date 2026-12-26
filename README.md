@@ -1,5 +1,7 @@
 # VietJob: Data Lakehouse phân tích thị trường tuyển dụng IT Việt Nam
 
+[![CI](https://github.com/QuocThangNguyen-091102/VietJob/actions/workflows/ci.yml/badge.svg)](https://github.com/QuocThangNguyen-091102/VietJob/actions/workflows/ci.yml)
+
 Pipeline tự động: mỗi sáng thu thập tin tuyển dụng IT từ VietnamWorks, ITviec và CareerViet, xử lý qua kiến trúc Medallion trên lakehouse (Spark + Apache Iceberg), rồi phục vụ dashboard phân tích thị trường và Discord bot tra cứu tin.
 
 ![Dashboard](docs/images/dashboard.png)
@@ -50,6 +52,8 @@ CareerViet (HTML)  ┘   [Airflow 07:00]                  └─► MinIO quaran
 - **Nhiều nguồn, một mô hình chung.** Mỗi nguồn có crawler, JSON Schema và parser riêng, nhưng cùng đổ về một bảng Silver và một star schema. Công ty và tin đăng trùng giữa các nguồn được nhận diện sau khi chuẩn hóa tên.
 - **Một nguồn lỗi không làm hỏng cả pipeline.** Các nguồn khác vẫn được cập nhật, nhưng lần chạy vẫn báo lỗi để không bị bỏ sót. Pool Airflow giới hạn mỗi lúc chỉ một job Spark, vừa với RAM máy local.
 - **Crawl có trách nhiệm.** Tuân thủ robots.txt, có giới hạn tốc độ, chỉ đọc trang danh sách (khoảng 45 request/ngày cho cả 3 nguồn). Không thu thập TopCV vì trang dùng Cloudflare chặn bot.
+- **Cổng chất lượng dữ liệu.** 27 kiểm tra chạy trước khi publish. Có lỗi thì dashboard giữ bản đúng gần nhất, và lý do được gửi về Discord.
+- **Không mất ngày nào dù máy tắt.** GitHub Actions crawl hộ mỗi sáng, lưu bản mã hóa; pipeline tự nạp bù các ngày thiếu.
 - **Blue/Green serving.** Dữ liệu mới được ghi vào schema đang không dùng, kiểm tra số dòng khớp, rồi mới chuyển view trong một transaction. Dashboard không bao giờ thấy dữ liệu đang ghi dở, và có thể rollback tức thì.
 - **Dashboard-as-code.** Dashboard Superset được tạo bằng script gọi REST API, có version trong git.
 
@@ -78,7 +82,7 @@ dags/          Airflow DAG
 superset/      dashboard-as-code
 bot/           Discord bot (truy vấn Gold qua Trino)
 docker/        Dockerfile và cấu hình từng service
-tests/         pytest
+tests/         pytest: crawler, bot, Spark + Iceberg, cấu trúc DAG
 docs/          hướng dẫn và mô hình dữ liệu
 ```
 
@@ -87,4 +91,6 @@ docs/          hướng dẫn và mô hình dữ liệu
 - [x] MVP: VietnamWorks → lakehouse → dashboard, chạy tự động hằng ngày
 - [x] Thêm nguồn ITviec, CareerViet (TopCV: không thu thập vì Cloudflare chặn bot)
 - [x] Discord bot tra cứu tin tuyển dụng (truy vấn qua Trino)
-- [ ] Data quality tests ở tầng Silver/Gold, CI
+- [x] Test cho Spark, cổng chất lượng dữ liệu, CI, báo lỗi qua Discord
+- [x] Crawl hằng ngày trên GitHub Actions, tự bù những ngày máy local tắt
+- [ ] Biểu đồ xu hướng kỹ năng theo thời gian (cần tích lũy dữ liệu)

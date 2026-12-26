@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Push liên tiếp: bỏ lần chạy cũ, chỉ giữ lần mới nhất
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Lint và unit test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # Action ghim theo mã commit (không theo tag) để nội dung không thể bị đổi sau lưng
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: python -m pytest -q
+      - name: Kiểm tra docker-compose.yml
+        run: |
+          docker compose --env-file .env.example --profile compute --profile orchestration \
+            --profile serving --profile bot --profile test config --quiet
+
+  dag:
+    name: DAG Airflow
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - run: docker build --quiet --tag vietjob/airflow:ci docker/airflow
+      - name: Nạp DAG và kiểm tra cấu trúc
+        run: |
+          docker run --rm --volume "$PWD:/repo:ro" --workdir /repo --entrypoint bash \
+            --env PYTHONPATH=/repo:/repo/dags --env PYTHONDONTWRITEBYTECODE=1 vietjob/airflow:ci -c \
+            "pip install --quiet pytest==8.3.4 && python -m pytest -q -p no:cacheprovider tests/dag_checks"
+
+  spark:
+    name: Spark và Iceberg
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - run: docker compose --env-file .env.example --profile test build --quiet spark-test
+      - run: docker compose --env-file .env.example --profile test run --rm spark-test

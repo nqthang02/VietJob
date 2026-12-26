@@ -90,7 +90,31 @@ docker compose exec spark spark-submit spark_jobs/serving/publish_postgres.py --
 
 Thay `vietnamworks` bằng `itviec` hoặc `careerviet` cho các nguồn khác.
 
-**Test:** `.venv/Scripts/python -m pytest`
+## Test
+
+```bash
+.venv/Scripts/python -m pytest                       # crawler, kho crawl, bot, cảnh báo (vài giây)
+.venv/Scripts/python -m ruff check .                 # lint
+docker compose --profile test run --rm spark-test    # Spark + Iceberg (1-3 phút)
+```
+
+`spark-test` dùng đúng image Spark của pipeline nhưng **không có mạng** và ghi vào kho tạm, nên không thể chạm vào
+dữ liệu thật. GitHub Actions chạy cả ba, cộng thêm test cấu trúc DAG, ở mỗi lần push (`.github/workflows/ci.yml`).
+
+## Kho crawl cho những ngày máy tắt
+
+GitHub Actions crawl lúc khoảng 06:17 hằng ngày (`.github/workflows/daily-crawl.yml`), mã hóa rồi lưu vào Release
+`crawl-YYYY-MM`. Khi máy bật, DAG tự tải và nạp các ngày còn thiếu trong 90 ngày gần nhất.
+
+1. Tạo khóa: `python -m crawlers.archive new-key`, điền vào `CRAWL_ARCHIVE_KEY` trong `.env`, và điền
+   `CRAWL_ARCHIVE_REPO=<chủ-repo>/<tên-repo>`.
+2. Trên GitHub: **Settings → Secrets and variables → Actions → New repository secret**, tên `CRAWL_ARCHIVE_KEY`,
+   giá trị **giống hệt** trong `.env`. Mất khóa là không mở lại được dữ liệu cũ trong kho.
+3. Thử ngay: tab **Actions → Crawl hằng ngày → Run workflow**.
+
+GitHub tự tắt lịch chạy nếu repo không có hoạt động nào trong 60 ngày; khi đó vào tab Actions bật lại.
+Ngày bị loại vì thiếu tin được báo qua Discord một lần; muốn thử lại thì xóa `_rejected.json` của ngày đó
+trong bucket `quarantine`.
 
 ## Discord bot
 

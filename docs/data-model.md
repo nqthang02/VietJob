@@ -75,6 +75,9 @@ flowchart LR
 
 Chất lượng dữ liệu:
 - Crawl fail nếu không lấy được bản ghi nào, hoặc hơn 20% bản ghi sai schema (dấu hiệu nguồn đổi cấu trúc). Bản ghi lỗi vẫn được lưu ở quarantine để điều tra.
+- Crawl cũng fail nếu số tin tụt hơn một nửa so với lần trước: để lọt thì mọi tin vắng mặt sẽ bị hiểu nhầm là đã đóng. Lô hỏng không thay thế dữ liệu tốt đã có. Nếu nguồn thật sự giảm tin, chạy DAG với `allow_volume_drop = true`.
+- Trước khi publish, `spark_jobs/quality/check_gold.py` chạy 27 kiểm tra trên Gold: khóa trùng, liên kết giữa các bảng, khoảng lương, tin bị mất so với Silver... Lỗi mức ERROR thì **không publish**, dashboard giữ bản đúng gần nhất. Kết quả từng ngày lưu ở `quality.check_results`.
+- Discord bot đọc thẳng Gold nên không được cổng này che chắn; dashboard thì có.
 - Silver in báo cáo chất lượng mỗi lô vào log: số tin có lương, số tin không có kỹ năng/địa điểm, số tin ẩn danh...
 
 ## Bronze: `bronze.job_postings_raw`

@@ -1,0 +1,58 @@
+name: Crawl hằng ngày
+
+# Lưu hộ dữ liệu cho những ngày máy chạy pipeline bị tắt (tin đã gỡ thì không crawl lại được).
+# Kết quả được mã hóa trước khi đưa lên Release, xem crawlers/archive.py.
+on:
+  schedule:
+    - cron: "17 23 * * *"   # 06:17 giờ Việt Nam; tránh đầu giờ vì GitHub hay trễ
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-crawl
+
+jobs:
+  crawl:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write   # tạo Release và tải file lên
+    env:
+      CRAWL_ARCHIVE_KEY: ${{ secrets.CRAWL_ARCHIVE_KEY }}
+    steps:
+      - name: Kiểm tra đã cấu hình khóa
+        run: |
+          if [ -z "$CRAWL_ARCHIVE_KEY" ]; then
+            echo "::error::Chưa đặt secret CRAWL_ARCHIVE_KEY (Settings > Secrets and variables > Actions)"
+            exit 1
+          fi
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+      - run: pip install -r crawlers/requirements.txt
+      - name: Crawl và mã hóa
+        id: crawl
+        run: |
+          status=0
+          python -m crawlers.archive crawl --out archive || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+      - name: Lưu vào Release của tháng
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          files=(archive/*.enc)
+          if [ ${#files[@]} -eq 0 ]; then echo "Không có file nào để lưu"; exit 0; fi
+          tag="crawl-$(TZ=Asia/Ho_Chi_Minh date +%Y-%m)"
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$tag" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest=false --title "Dữ liệu crawl ${tag#crawl-}" \
+            --notes "File mã hóa, dùng nội bộ cho pipeline (xem crawlers/archive.py)."
+          gh release upload "$tag" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+      - name: Báo đỏ nếu có nguồn lỗi
+        if: steps.crawl.outputs.status != '0'
+        run: exit 1
