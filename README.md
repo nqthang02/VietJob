@@ -1,6 +1,6 @@
 # VietJob: Data Lakehouse phân tích thị trường tuyển dụng IT Việt Nam
 
-[![CI](https://github.com/QuocThangNguyen-091102/VietJob/actions/workflows/ci.yml/badge.svg)](https://github.com/QuocThangNguyen-091102/VietJob/actions/workflows/ci.yml)
+[![CI](https://github.com/nqthang02/VietJob/actions/workflows/ci.yml/badge.svg)](https://github.com/nqthang02/VietJob/actions/workflows/ci.yml)
 
 Pipeline tự động: mỗi sáng thu thập tin tuyển dụng IT từ VietnamWorks, ITviec và CareerViet, xử lý qua kiến trúc Medallion trên lakehouse (Spark + Apache Iceberg), rồi phục vụ dashboard phân tích thị trường và Discord bot tra cứu tin.
 
