@@ -53,7 +53,7 @@ CareerViet (HTML)  ┘   [Airflow 07:00]                  └─► MinIO quaran
 - **Một nguồn lỗi không làm hỏng cả pipeline.** Các nguồn khác vẫn được cập nhật, nhưng lần chạy vẫn báo lỗi để không bị bỏ sót. Pool Airflow giới hạn mỗi lúc chỉ một job Spark, vừa với RAM máy local.
 - **Crawl có trách nhiệm.** Tuân thủ robots.txt, có giới hạn tốc độ, chỉ đọc trang danh sách (khoảng 45 request/ngày cho cả 3 nguồn). Không thu thập TopCV vì trang dùng Cloudflare chặn bot.
 - **Cổng chất lượng dữ liệu.** 27 kiểm tra chạy trước khi publish. Có lỗi thì dashboard giữ bản đúng gần nhất, và lý do được gửi về Discord.
-- **Không mất ngày nào dù máy tắt.** GitHub Actions crawl hộ mỗi sáng, lưu bản mã hóa; pipeline tự nạp bù các ngày thiếu.
+- **Máy tắt vẫn có dữ liệu.** GitHub Actions crawl hộ VietnamWorks và CareerViet mỗi sáng, lưu bản mã hóa; pipeline tự nạp bù các ngày thiếu. ITviec từ chối máy chủ GitHub nên chỉ crawl khi máy bật.
 - **Blue/Green serving.** Dữ liệu mới được ghi vào schema đang không dùng, kiểm tra số dòng khớp, rồi mới chuyển view trong một transaction. Dashboard không bao giờ thấy dữ liệu đang ghi dở, và có thể rollback tức thì.
 - **Dashboard-as-code.** Dashboard Superset được tạo bằng script gọi REST API, có version trong git.
 
