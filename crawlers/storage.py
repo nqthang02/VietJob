@@ -19,6 +19,15 @@ def s3_client():
     )
 
 
+def list_keys(bucket: str, prefix: str) -> list[str]:
+    pages = s3_client().get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix)
+    return [obj["Key"] for page in pages for obj in page.get("Contents", [])]
+
+
+def get_json(bucket: str, key: str) -> dict:
+    return json.loads(s3_client().get_object(Bucket=bucket, Key=key)["Body"].read())
+
+
 def delete_prefix(bucket: str, prefix: str) -> int:
     """Xóa mọi object dưới prefix -> giúp chạy lại một ngày không để lại file cũ."""
     client = s3_client()

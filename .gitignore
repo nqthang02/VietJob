@@ -15,6 +15,9 @@ metastore_db/
 derby.log
 *.log
 
+# File crawl mã hóa (python -m crawlers.archive crawl)
+archive/
+
 # IDE / OS
 .vscode/
 .idea/

@@ -1,0 +1,10 @@
+target-version = "py310"   # Python trong image Spark; Airflow và bot dùng 3.12
+line-length = 120
+
+[lint]
+# E/W: phong cách, F: lỗi thật (biến thừa, import thiếu), I: thứ tự import, B: bẫy hay gặp, UP: cú pháp cũ
+select = ["E", "W", "F", "I", "B", "UP"]
+ignore = ["E501"]          # dòng dài: chủ yếu là SQL và chú thích tiếng Việt
+
+[lint.isort]
+known-first-party = ["alerts", "bot", "crawlers", "dags", "spark_job", "spark_jobs", "tests"]
