@@ -112,6 +112,8 @@ GitHub Actions crawl lúc khoảng 06:17 hằng ngày (`.github/workflows/daily-
    giá trị **giống hệt** trong `.env`. Mất khóa là không mở lại được dữ liệu cũ trong kho.
 3. Thử ngay: tab **Actions → Crawl hằng ngày → Run workflow**.
 
+**ITviec không có trong kho** vì trang này từ chối máy chủ của GitHub (HTTP 403), nên chỉ được crawl khi máy bật.
+
 GitHub tự tắt lịch chạy nếu repo không có hoạt động nào trong 60 ngày; khi đó vào tab Actions bật lại.
 Ngày bị loại vì thiếu tin được báo qua Discord một lần; muốn thử lại thì xóa `_rejected.json` của ngày đó
 trong bucket `quarantine`.
