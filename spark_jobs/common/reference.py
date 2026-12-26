@@ -24,6 +24,23 @@ JOB_LEVEL_MAP = {
     "experienced (non-manager)": "Experienced",
     "manager": "Manager",
     "director and above": "Director",
+    # CareerViet (chỉ suy ra được từ tag)
+    "mới tốt nghiệp / thực tập": "Fresher",
+}
+
+# Một công ty có nhiều tên gọi mà bước bỏ từ chung không gộp được (tên đầy đủ / tên thương hiệu).
+# Khóa là tên ĐÃ chuẩn hóa bởi company_name_norm (gold/build_star_schema.py).
+# Chỉ gộp cùng một pháp nhân; công ty con (Viettel Cyber Security, FPT IS...) giữ riêng.
+COMPANY_ALIASES = {
+    "ngân hàng tmcp quân đội": "mb bank",
+    "ngân hàng tmcp quân đội mbbank": "mb bank",
+    "ngân hàng tmcp thịnh vượng vpbank": "vpbank",
+    "vpbank https tuyendung vpbank com vn": "vpbank",
+    "ngân hàng tmcp kỹ thương techcombank": "techcombank",
+    "ngân hàng thương mại sài gòn tài lộc sacombank": "sacombank",
+    "ngân hàng tmcp phát triển tp hcm hdbank": "hdbank",
+    "ngân hàng lộc phát lpbank": "lpbank",
+    "ngân hàng tmcp lộc phát lpbank": "lpbank",
 }
 
 CITY_ALIASES = {
@@ -42,6 +59,7 @@ CITY_ALIASES = {
     "huế": "Huế",
     "khác": "Khác",
     "other": "Khác",
+    "others": "Khác",
     "quốc tế": "Nước ngoài",
     "international": "Nước ngoài",
     "overseas": "Nước ngoài",

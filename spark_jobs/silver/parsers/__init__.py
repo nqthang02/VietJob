@@ -6,12 +6,15 @@ Cột đầu ra bắt buộc của mọi parser (xem COMMON_COLUMNS):
   salary_visible, salary_min_raw, salary_max_raw, salary_currency, salary_period ('month' | 'year'),
   skills_raw array<string>, cities_raw array<string>,
   description_html, requirement_html, posted_at, expires_at, source_updated_at
+Nguồn không có thông tin nào đó thì trả về NULL đúng kiểu dữ liệu.
 """
 
-from spark_jobs.silver.parsers import vietnamworks
+from spark_jobs.silver.parsers import careerviet, itviec, vietnamworks
 
 PARSERS = {
     "vietnamworks": vietnamworks.parse,
+    "itviec": itviec.parse,
+    "careerviet": careerviet.parse,
 }
 
 COMMON_COLUMNS = [

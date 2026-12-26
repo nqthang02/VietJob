@@ -36,6 +36,13 @@
     <name>hive.metastore.event.db.notification.api.auth</name>
     <value>false</value>
   </property>
+  <!-- Bắt buộc cho schema evolution của Iceberg: Hive mặc định chặn thay đổi làm lệch kiểu dữ liệu
+       theo VỊ TRÍ cột (quy tắc của bảng Hive cổ điển). Iceberg quản lý cột theo ID nên thêm/chèn cột
+       là an toàn; nếu không tắt, createOrReplace một bảng có thêm cột sẽ bị Metastore từ chối. -->
+  <property>
+    <name>hive.metastore.disallow.incompatible.col.type.changes</name>
+    <value>false</value>
+  </property>
 
   <!-- ===== Truy cập MinIO qua S3A =====
        Credentials lấy từ biến môi trường AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY -->

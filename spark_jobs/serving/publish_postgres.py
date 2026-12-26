@@ -38,7 +38,7 @@ TABLES = [
     "dim_date", "dim_company", "dim_skill", "dim_location",
     "fact_job_posting", "bridge_job_skill", "bridge_job_location",
     "mart_overview", "mart_skill_demand", "mart_location_demand", "mart_salary_by_level",
-    "mart_job_function", "mart_top_companies", "mart_daily_postings",
+    "mart_job_function", "mart_top_companies", "mart_daily_postings", "mart_source_overview",
 ]
 
 

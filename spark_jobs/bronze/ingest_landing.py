@@ -19,6 +19,8 @@ LANDING_BUCKET = os.environ.get("LANDING_BUCKET", "landing")
 # Đường dẫn JSON tới mã định danh bản ghi trong dữ liệu thô của từng nguồn
 SOURCE_ID_PATH = {
     "vietnamworks": "$.jobId",
+    "itviec": "$.job_key",
+    "careerviet": "$.job_id",
 }
 
 

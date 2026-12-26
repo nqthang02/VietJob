@@ -10,12 +10,14 @@ nghìn dòng nên rebuild rẻ, đơn giản và luôn nhất quán; Iceberg v�
 Khi dữ liệu lớn hơn nhiều mới cần chuyển sang cập nhật tăng dần.
 
 Chạy: spark-submit spark_jobs/gold/build_star_schema.py --date 2026-11-30
-  --date: ngày "tính đến" — tin có last_seen_date = ngày này và chưa hết hạn được coi là đang tuyển.
+  --date: ngày "tính đến" để xét hạn nộp. Tin đang tuyển = có trong lần crawl thành công gần nhất
+          của nguồn đó và chưa hết hạn tính đến ngày này.
 """
 
-from pyspark.sql import Column, DataFrame
+from pyspark.sql import Column, DataFrame, Window
 from pyspark.sql import functions as F
 
+from spark_jobs.common.reference import COMPANY_ALIASES
 from spark_jobs.common.spark import get_spark, parse_args
 
 SILVER_TABLE = "silver.job_postings"
@@ -28,6 +30,41 @@ def date_key(col: Column) -> Column:
 def name_key(col: Column) -> Column:
     """Khóa theo tên: không phân biệt hoa/thường, khoảng trắng thừa."""
     return F.md5(F.lower(F.regexp_replace(F.trim(col), r"\s+", " ")))
+
+
+# Từ chung trong tên công ty, bỏ đi khi so khớp giữa các nguồn:
+# "CÔNG TY TNHH CÔNG NGHỆ HUAWEI VIỆT NAM" và "Công ty TNHH Công nghệ Huawei Việt Nam" -> "công nghệ huawei"
+COMPANY_NOISE_WORDS = (
+    r"(?U)\b(công ty|cong ty|tnhh|cổ phần|co phan|cp|mtv|một thành viên|tập đoàn|jsc|co|ltd|limited|"
+    r"llc|inc|corp|corporation|company|group|vietnam|việt nam|viet nam)\b"
+)
+
+
+def normalize_text(col: Column) -> Column:
+    """lower + bỏ dấu câu + gộp khoảng trắng (giữ chữ có dấu tiếng Việt)."""
+    text = F.regexp_replace(F.lower(F.trim(col)), r"(?U)[^\p{L}\p{N}\s]", " ")
+    return F.trim(F.regexp_replace(text, r"\s+", " "))
+
+
+def company_name_norm(col: Column) -> Column:
+    stripped = F.trim(F.regexp_replace(F.regexp_replace(normalize_text(col), COMPANY_NOISE_WORDS, " "), r"\s+", " "))
+    # Tên chỉ toàn từ chung (hiếm) -> giữ nguyên bản đã chuẩn hóa để không gộp nhầm
+    name = F.when(stripped != "", stripped).otherwise(normalize_text(col))
+    aliases = F.create_map(*[F.lit(x) for pair in COMPANY_ALIASES.items() for x in pair])
+    return F.coalesce(F.element_at(aliases, name), name)
+
+
+def company_key(col: Column) -> Column:
+    return F.md5(company_name_norm(col))
+
+
+def canonical_job_key() -> Column:
+    """Cùng công ty + cùng tiêu đề (đã chuẩn hóa) = cùng một tin đăng trên nhiều trang.
+    Tin ẩn danh không so khớp được -> dùng job_key riêng."""
+    return F.when(
+        F.col("company_name").isNotNull(),
+        F.md5(F.concat_ws("|", company_name_norm(F.col("company_name")), normalize_text(F.col("title")))),
+    ).otherwise(F.col("job_key"))
 
 
 def write(df: DataFrame, table: str, comment: str) -> int:
@@ -59,8 +96,9 @@ def build_dim_date(silver: DataFrame) -> DataFrame:
 def build_dim_company(silver: DataFrame) -> DataFrame:
     # Gộp công ty theo tên chuẩn hóa -> cùng công ty trên nhiều nguồn là một dòng
     named = silver.filter(F.col("company_name").isNotNull())
-    return named.groupBy(name_key(F.col("company_name")).alias("company_key")).agg(
-        F.max_by("company_name", "source_updated_at").alias("company_name"),
+    return named.groupBy(company_key(F.col("company_name")).alias("company_key")).agg(
+        # Tên hiển thị = cách viết phổ biến nhất (tránh chọn bản VIẾT HOA TOÀN BỘ của một nguồn)
+        F.mode("company_name").alias("company_name"),
         F.max_by("company_size", F.when(F.col("company_size").isNotNull(), F.col("source_updated_at"))).alias(
             "company_size"
         ),
@@ -97,15 +135,20 @@ def build_fact(silver: DataFrame, as_of) -> DataFrame:
                (F.col("salary_min_vnd") + F.col("salary_max_vnd")) / 2)
         .otherwise(F.coalesce("salary_min_vnd", "salary_max_vnd"))
     )
-    is_active = (F.col("last_seen_date") == F.lit(as_of)) & (
+    # Đang tuyển = xuất hiện trong lần crawl THÀNH CÔNG gần nhất của chính nguồn đó và chưa hết hạn.
+    # So theo từng nguồn (không so với ngày hôm nay): một nguồn crawl lỗi thì tin của nó giữ trạng thái
+    # của lần gần nhất, thay vì đột ngột bị coi là đã đóng hết.
+    latest_crawl = F.max("last_seen_date").over(Window.partitionBy("source"))
+    is_active = (F.col("last_seen_date") == latest_crawl) & (
         F.col("expires_at").isNull() | (F.to_date("expires_at") >= F.lit(as_of))
     )
     return silver.select(
         "job_key",
+        canonical_job_key().alias("canonical_job_key"),
         "source",
         "source_job_id",
         "title",
-        F.when(F.col("company_name").isNotNull(), name_key(F.col("company_name"))).alias("company_key"),
+        F.when(F.col("company_name").isNotNull(), company_key(F.col("company_name"))).alias("company_key"),
         "job_function",
         "job_level",
         "years_experience",

@@ -20,6 +20,9 @@ MARTS = {
         SELECT
             DATE '{as_of}'                                          AS as_of_date,
             count_if(f.is_active)                                   AS active_jobs,
+            -- Cùng một tin đăng trên nhiều trang chỉ tính một lần
+            count(DISTINCT CASE WHEN f.is_active THEN f.canonical_job_key END) AS unique_active_jobs,
+            count(DISTINCT CASE WHEN f.is_active THEN f.source END)  AS active_sources,
             count(*)                                                AS total_jobs,
             count(DISTINCT CASE WHEN f.is_active THEN f.company_key END) AS companies_hiring,
             count_if(f.is_active AND f.salary_mid_vnd IS NOT NULL)  AS jobs_with_salary,
@@ -74,16 +77,38 @@ MARTS = {
         WHERE f.is_active AND f.job_level IS NOT NULL
         GROUP BY f.job_level
     """,
+    # Chỉ gồm nguồn có thông tin nhóm nghề (CareerViet không có -> bỏ qua, không gom vào "Khác"
+    # vì sẽ tạo một nhóm lớn giả tạo)
     "mart_job_function": """
         SELECT
-            coalesce(f.job_function, 'Khác')                 AS job_function,
+            f.job_function,
             count(*)                                         AS active_jobs,
             count(f.salary_mid_vnd)                          AS jobs_with_salary,
             CASE WHEN count(f.salary_mid_vnd) >= {min_samples}
                  THEN percentile_approx(f.salary_mid_vnd, 0.5) END AS median_salary_vnd
         FROM gold.fact_job_posting f
-        WHERE f.is_active
-        GROUP BY coalesce(f.job_function, 'Khác')
+        WHERE f.is_active AND f.job_function IS NOT NULL
+        GROUP BY f.job_function
+    """,
+    "mart_source_overview": """
+        WITH active AS (
+            SELECT * FROM gold.fact_job_posting WHERE is_active
+        ),
+        multi_source AS (
+            SELECT canonical_job_key FROM active GROUP BY canonical_job_key HAVING count(DISTINCT source) > 1
+        )
+        SELECT
+            a.source,
+            count(*)                                                   AS active_jobs,
+            count(a.salary_mid_vnd)                                    AS jobs_with_salary,
+            round(100.0 * count(a.salary_mid_vnd) / count(*), 1)       AS pct_with_salary,
+            count_if(a.skill_count > 0)                                AS jobs_with_skills,
+            count_if(m.canonical_job_key IS NOT NULL)                  AS also_on_other_sources,
+            CASE WHEN count(a.salary_mid_vnd) >= {min_samples}
+                 THEN percentile_approx(a.salary_mid_vnd, 0.5) END     AS median_salary_vnd
+        FROM active a
+        LEFT JOIN multi_source m ON m.canonical_job_key = a.canonical_job_key
+        GROUP BY a.source
     """,
     "mart_top_companies": """
         SELECT
