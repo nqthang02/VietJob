@@ -262,10 +262,10 @@ Rollback thủ công: tạo lại các view `analytics.*` trỏ về slot cũ (d
 |---|---|---|---|
 | VietnamWorks | API JSON mà website gọi, lọc ngành CNTT | lương, kỹ năng, cấp bậc, kinh nghiệm, hạn nộp, nhóm nghề | |
 | ITviec | HTML trang danh sách `/it-jobs` | kỹ năng, nhóm nghề, hình thức làm việc | lương (ẩn sau đăng nhập), cấp bậc, hạn nộp |
-| CareerViet | HTML trang danh sách ngành CNTT - Phần mềm (không dùng `/api/*` vì robots.txt cấm) | lương (khoảng 1/3 số tin), hạn nộp | kỹ năng, nhóm nghề; cấp bậc chỉ có với tag "Mới tốt nghiệp / Thực tập" |
+| CareerViet | HTML trang danh sách ngành CNTT - Phần mềm, cộng 10 từ khóa để lấy tin IT nằm ở ngành khác (chỉ nhận tiêu đề đúng nghề IT). Không dùng `/api/*` vì robots.txt cấm | lương (khoảng 1/3 số tin), hạn nộp | kỹ năng, nhóm nghề; cấp bậc chỉ có với tag "Mới tốt nghiệp / Thực tập" |
 | TopCV | **không thu thập** | | Trang dùng Cloudflare chặn bot; lách cơ chế này là vi phạm điều khoản nên không làm |
 
-Chỉ đọc trang danh sách, không mở trang chi tiết từng tin: tổng cộng khoảng 45 request mỗi ngày cho cả 3 nguồn.
+Chỉ đọc trang danh sách, không mở trang chi tiết từng tin: tổng cộng khoảng 60 request mỗi ngày cho cả 3 nguồn.
 
 ## Hạn chế đã biết
 

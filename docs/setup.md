@@ -138,7 +138,7 @@ trong bucket `quarantine`.
 
 | Lệnh | Tác dụng |
 |---|---|
-| `/jobs title:Data Engineer skill:Python city:hcm level:Fresher` | tìm việc; ô nào cũng bỏ trống được, điền ít nhất một ô. Có gợi ý khi đang gõ, tự sửa lỗi chính tả, tự tìm tên gọi tương đương của cùng nghề (Data Engineer = Kỹ sư dữ liệu; bảng ở `bot/roles.py`), 10 tin/trang lật bằng nút Trước/Sau |
+| `/jobs title:Data Engineer skill:Python, SQL city:hcm level:Fresher posted:7 ngày qua` | tìm việc; ô nào cũng bỏ trống được, điền ít nhất một ô. `skill` nhận tối đa 5 kỹ năng cách nhau bằng dấu phẩy, tin khớp nhiều nhất xếp trước; có `title` thì kỹ năng chỉ dùng để xếp hạng. Có gợi ý khi gõ, tự sửa lỗi chính tả, tự tìm tên gọi tương đương (`bot/roles.py`), 10 tin/trang, cảnh báo khi dữ liệu cũ |
 | `/skill skill:SQL` | số tin, thứ hạng, lương trung vị của một kỹ năng |
 | `/top-skills n:10` | các kỹ năng được tuyển nhiều nhất |
 | `/salary` | P25 / trung vị / P75 lương theo cấp bậc |
@@ -149,6 +149,32 @@ trong bucket `quarantine`.
 Tạo webhook ở một kênh riêng (Edit Channel → Integrations → Webhooks), điền `DISCORD_ALERT_WEBHOOK_URL` trong `.env`,
 rồi chạy lại `docker compose --profile compute --profile orchestration up -d`. Kênh sẽ nhận thông báo khi một task lỗi
 sau khi hết lượt thử lại, hoặc khi cả run treo quá 2 giờ. Không cần bot đang chạy.
+
+## Sao lưu và khôi phục
+
+DAG `vietjob_maintenance` chạy Chủ nhật 9h: sao lưu Postgres + MinIO ra `BACKUP_DIR`, đọc lại để kiểm tra, giữ 4 bản mới
+nhất, rồi mới dọn snapshot Iceberg quá 14 ngày và file thừa.
+
+- Đặt `BACKUP_DIR` trong `.env` ra **ổ khác** hoặc thư mục đồng bộ đám mây riêng tư. Để mặc định `./backup` thì bản sao lưu
+  nằm cùng ổ cứng với dữ liệu gốc, hỏng ổ là mất cả hai.
+- Giữ riêng một bản `.env`: bản sao lưu không chứa mật khẩu và khóa, nhưng khôi phục cần chúng.
+- Bản sao lưu chứa mật khẩu đã băm của Airflow/Superset, không đưa lên nơi công khai.
+
+```bash
+docker compose exec airflow-scheduler python -m ops.backup create /backup          # sao lưu ngay
+docker compose exec airflow-scheduler python -m ops.backup verify /backup/<tên>    # kiểm tra một bản
+```
+
+Khôi phục vào máy mới (hoặc sau `down -v`), với đúng file `.env` cũ:
+
+```bash
+docker compose up -d minio postgres minio-init          # chỉ bật kho trống, CHƯA bật phần còn lại
+docker compose --profile orchestration run --rm --no-deps --entrypoint python airflow-scheduler \
+  -m ops.backup restore /backup/<tên>
+docker compose --profile compute --profile orchestration --profile serving --profile bot up -d
+```
+
+Lệnh khôi phục từ chối ghi đè nếu kho đang có dữ liệu.
 
 ## Dừng / reset
 

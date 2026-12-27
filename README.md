@@ -51,9 +51,10 @@ CareerViet (HTML)  ┘   [Airflow 07:00]                  └─► MinIO quaran
   - Theo dõi `first_seen` / `last_seen` để biết tin nào còn đang tuyển.
 - **Nhiều nguồn, một mô hình chung.** Mỗi nguồn có crawler, JSON Schema và parser riêng, nhưng cùng đổ về một bảng Silver và một star schema. Công ty và tin đăng trùng giữa các nguồn được nhận diện sau khi chuẩn hóa tên.
 - **Một nguồn lỗi không làm hỏng cả pipeline.** Các nguồn khác vẫn được cập nhật, nhưng lần chạy vẫn báo lỗi để không bị bỏ sót. Pool Airflow giới hạn mỗi lúc chỉ một job Spark, vừa với RAM máy local.
-- **Crawl có trách nhiệm.** Tuân thủ robots.txt, có giới hạn tốc độ, chỉ đọc trang danh sách (khoảng 45 request/ngày cho cả 3 nguồn). Không thu thập TopCV vì trang dùng Cloudflare chặn bot.
+- **Crawl có trách nhiệm.** Tuân thủ robots.txt, có giới hạn tốc độ, chỉ đọc trang danh sách (khoảng 60 request/ngày cho cả 3 nguồn). Không thu thập TopCV vì trang dùng Cloudflare chặn bot.
 - **Cổng chất lượng dữ liệu.** 27 kiểm tra chạy trước khi publish. Có lỗi thì dashboard giữ bản đúng gần nhất, và lý do được gửi về Discord.
 - **Máy tắt vẫn có dữ liệu.** GitHub Actions crawl hộ VietnamWorks và CareerViet mỗi sáng, lưu bản mã hóa; pipeline tự nạp bù các ngày thiếu. ITviec từ chối máy chủ GitHub nên chỉ crawl khi máy bật.
+- **Sao lưu đã được khôi phục thử.** Mỗi tuần sao lưu, tự đọc lại để kiểm tra, rồi mới dọn snapshot Iceberg cũ. Đã khôi phục vào một hệ thống trống và đối chiếu giống hệt bản gốc.
 - **Blue/Green serving.** Dữ liệu mới được ghi vào schema đang không dùng, kiểm tra số dòng khớp, rồi mới chuyển view trong một transaction. Dashboard không bao giờ thấy dữ liệu đang ghi dở, và có thể rollback tức thì.
 - **Dashboard-as-code.** Dashboard Superset được tạo bằng script gọi REST API, có version trong git.
 
@@ -68,7 +69,7 @@ docker compose --profile compute --profile orchestration --profile serving up -d
 2. Tạo dashboard: `docker compose exec superset python /app/vietjob/bootstrap_dashboard.py`
 3. Mở dashboard tại http://localhost:8088/superset/dashboard/vietjob-market/
 4. (Tùy chọn) Discord bot: điền `DISCORD_BOT_TOKEN` trong `.env`, rồi `docker compose --profile compute --profile bot up -d`.
-   Lệnh trên Discord: `/jobs title:Data Engineer city:hcm`, `/skill`, `/top-skills`, `/salary`, `/stats`.
+   Lệnh trên Discord: `/jobs title:Data Engineer skill:Python, SQL city:hcm`, `/skill`, `/top-skills`, `/salary`, `/stats`.
 
 Chi tiết: [docs/setup.md](docs/setup.md). Sơ đồ kiến trúc dữ liệu, ERD star schema và quy tắc chuẩn hóa: [docs/data-model.md](docs/data-model.md).
 
@@ -81,6 +82,7 @@ spark_jobs/    bronze/ silver/ gold/ serving/ + common/ (bảng chuẩn hóa)
 dags/          Airflow DAG
 superset/      dashboard-as-code
 bot/           Discord bot (truy vấn Gold qua Trino)
+ops/           sao lưu và khôi phục
 docker/        Dockerfile và cấu hình từng service
 tests/         pytest: crawler, bot, Spark + Iceberg, cấu trúc DAG
 docs/          hướng dẫn và mô hình dữ liệu
@@ -93,4 +95,5 @@ docs/          hướng dẫn và mô hình dữ liệu
 - [x] Discord bot tra cứu tin tuyển dụng (truy vấn qua Trino)
 - [x] Test cho Spark, cổng chất lượng dữ liệu, CI, báo lỗi qua Discord
 - [x] Crawl hằng ngày trên GitHub Actions, tự bù những ngày máy local tắt
+- [x] Sao lưu, khôi phục và bảo trì bảng Iceberg hằng tuần
 - [ ] Biểu đồ xu hướng kỹ năng theo thời gian (cần tích lũy dữ liệu)
