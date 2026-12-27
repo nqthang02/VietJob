@@ -1,6 +1,8 @@
+from datetime import date
+
 import pytest
 
-from bot.text import format_salary, resolve_cities, strip_accents, truncate
+from bot.text import format_salary, posted_ago, resolve_cities, split_list, stale_warning, strip_accents, truncate
 
 CITIES = ["Hà Nội", "Hồ Chí Minh", "Đà Nẵng", "Bà Rịa - Vũng Tàu", "Khác"]
 
@@ -45,3 +47,27 @@ def test_format_salary(low, high, expected):
 def test_truncate():
     assert truncate("abcdef", 4) == "abc…"
     assert truncate(None, 4) == ""
+
+
+NOW = date(2026, 12, 26)
+
+
+@pytest.mark.parametrize("key, expected", [
+    (20261226, "đăng hôm nay"), (20261227, "đăng hôm nay"), (20261225, "đăng hôm qua"), (20261130, "đăng 26 ngày trước"), (None, None)])
+def test_posted_ago(key, expected):
+    assert posted_ago(key, NOW) == expected
+
+
+def test_stale_warning():
+    fresh, old, older = date(2026, 12, 25), date(2026, 12, 12), date(2026, 12, 10)
+    labels = {"itviec": "ITviec"}
+    assert stale_warning({"itviec": fresh, "careerviet": NOW}, labels, NOW) is None
+    assert "14 ngày trước" in stale_warning({"itviec": old, "careerviet": old}, labels, NOW)
+    partial = stale_warning({"itviec": older, "careerviet": NOW}, labels, NOW)
+    assert "ITviec (10/12)" in partial and "careerviet" not in partial
+    assert stale_warning({}, labels, NOW) is None
+
+
+def test_split_list():
+    assert split_list(" Python , SQL;python,, C# ", 5) == ["Python", "SQL", "C#"]
+    assert split_list("a,b,c", 2) == ["a", "b"] and split_list(" , ", 5) == []

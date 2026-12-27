@@ -1,6 +1,6 @@
 import pytest
 
-from bot.search import Vocabulary, role_names, suggest
+from bot.search import Vocabulary, role_names, suggest, suggest_in_list
 
 VOCAB = Vocabulary.build(
     skills=["Python", "SQL", "Java", "JavaScript", "C#", "React", "Kubernetes", "Docker"],
@@ -63,3 +63,10 @@ def test_suggest_while_typing():
     assert suggest("pyhton", VOCAB.skills) == ["Python"]
     assert suggest("ha", VOCAB.cities) == ["Hà Nội", "Hải Phòng"]
     assert len(suggest("", [str(i) for i in range(100)])) == 25
+
+
+def test_suggest_next_skill_in_list():
+    assert suggest_in_list("Python, ja", VOCAB.skills)[:2] == ["Python, Java", "Python, JavaScript"]
+    assert suggest_in_list("pyth", VOCAB.skills) == ["Python"]
+    assert "Python, Python" not in suggest_in_list("Python, ", VOCAB.skills)
+    assert suggest_in_list("x" * 99 + ", ja", VOCAB.skills) == []        # Discord giới hạn 100 ký tự

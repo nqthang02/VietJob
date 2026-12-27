@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import date
 from difflib import SequenceMatcher
 
 from bot.roles import ROLE_GROUPS, role_group
@@ -88,6 +89,15 @@ def suggest(text: str, options: list[str], limit: int = MAX_SUGGESTIONS) -> list
     return found[:limit]
 
 
+def suggest_in_list(current: str, options: list[str], max_length: int = 100) -> list[str]:
+    """Gợi ý cho ô nhập nhiều giá trị: 'Python, SQ' -> 'Python, SQL'. Giữ nguyên phần đã gõ xong."""
+    head, comma, last = current.rpartition(",")
+    prefix = f"{head.strip()}, " if comma else ""
+    chosen = {part.strip().lower() for part in head.split(",")}
+    found = [o for o in suggest(last.strip(), options, limit=len(options)) if o.lower() not in chosen]
+    return [value for value in (prefix + o for o in found) if len(value) <= max_length][:MAX_SUGGESTIONS]
+
+
 @dataclass
 class Vocabulary:
     skills: list[str] = field(default_factory=list)   # xếp theo số tin giảm dần
@@ -95,9 +105,12 @@ class Vocabulary:
     cities: list[str] = field(default_factory=list)
     texts: list[str] = field(default_factory=list)    # tiêu đề + nhóm nghề của tin đang tuyển, viết thường
 
+    latest: dict[str, date] = field(default_factory=dict)   # {nguồn: ngày dữ liệu gần nhất}
+
     @classmethod
-    def build(cls, skills: list[str], titles: list[str], functions: list[str], cities: list[str]) -> Vocabulary:
-        vocab = cls(skills=skills, cities=cities, texts=[t.lower() for t in titles])
+    def build(cls, skills: list[str], titles: list[str], functions: list[str], cities: list[str],
+              latest: dict[str, date] | None = None) -> Vocabulary:
+        vocab = cls(skills=skills, cities=cities, latest=latest or {}, texts=[t.lower() for t in titles])
         known = {strip_accents(name): name for group in ROLE_GROUPS for name in group}
         names = known | {strip_accents(name): name for name in role_names(functions)}
         hits = {role: vocab.count(role) for role in names.values()}

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from datetime import date, datetime, timedelta, timezone
 
 # Viết tắt người dùng hay gõ -> dạng không dấu để so khớp với tên tỉnh/thành
 CITY_SHORTCUTS = {
@@ -67,3 +68,46 @@ def whole_word_pattern(text: str) -> str:
 
 def page_count(total: int, page_size: int) -> int:
     return max(1, -(-total // page_size))
+
+
+VIETNAM = timezone(timedelta(hours=7))
+STALE_AFTER_DAYS = 2   # pipeline chạy mỗi sáng: lệch 1 ngày (chưa tới giờ chạy) là bình thường
+
+
+def today() -> date:
+    return datetime.now(VIETNAM).date()
+
+
+def from_key(date_key: int | None) -> date | None:
+    """20261226 -> date(2026, 12, 26)."""
+    return datetime.strptime(str(date_key), "%Y%m%d").date() if date_key else None
+
+
+def posted_ago(date_key: int | None, now: date) -> str | None:
+    posted = from_key(date_key)
+    if posted is None:
+        return None
+    days = (now - posted).days
+    return "đăng hôm nay" if days <= 0 else "đăng hôm qua" if days == 1 else f"đăng {days} ngày trước"
+
+
+def stale_warning(latest: dict[str, date], labels: dict[str, str], now: date) -> str | None:
+    """Cảnh báo khi dữ liệu cũ: tin có thể đã đóng mà bot chưa biết. latest: {nguồn: ngày cập nhật gần nhất}."""
+    old = {source: day for source, day in latest.items() if (now - day).days >= STALE_AFTER_DAYS}
+    if not old:
+        return None
+    if len(old) == len(latest) and len(set(old.values())) == 1:
+        day = next(iter(old.values()))
+        return f"⚠️ Dữ liệu từ **{(now - day).days} ngày trước** ({day:%d/%m}), một số tin có thể đã đóng."
+    names = ", ".join(f"{labels.get(s, s)} ({day:%d/%m})" for s, day in sorted(old.items()))
+    return f"⚠️ Nguồn lâu chưa cập nhật: {names}. Tin từ đó có thể đã đóng."
+
+
+def split_list(text: str, limit: int) -> list[str]:
+    """'Python, SQL; python' -> ['Python', 'SQL']."""
+    unique: dict[str, str] = {}
+    for part in re.split(r"[,;]", text):
+        value = " ".join(part.split())
+        if value:
+            unique.setdefault(value.lower(), value)
+    return list(unique.values())[:limit]
