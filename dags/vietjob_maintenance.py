@@ -1,0 +1,53 @@
+"""
+### Bảo trì hằng tuần
+
+`backup` ─► `iceberg_maintenance`
+
+- **backup**: Postgres + MinIO ra thư mục `BACKUP_DIR` trên máy host, đọc lại để kiểm tra, giữ 4 bản gần nhất.
+- **iceberg_maintenance**: gộp file nhỏ, bỏ snapshot quá 14 ngày, xóa file mồ côi.
+
+Dọn dẹp chỉ chạy khi sao lưu đã thành công. Lỗi được báo qua Discord.
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import timedelta
+
+import pendulum
+from airflow.sdk import DAG, task
+
+from alerts import run_failed, task_failed
+from spark_job import SparkJobOperator
+
+with DAG(
+    dag_id="vietjob_maintenance",
+    description="Sao lưu và dọn dẹp bảng Iceberg hằng tuần",
+    schedule="0 9 * * 0",  # Chủ nhật 9h, sau khi vietjob_daily (7h) đã xong
+    start_date=pendulum.datetime(2026, 12, 1, tz="Asia/Ho_Chi_Minh"),
+    catchup=False,
+    max_active_runs=1,
+    dagrun_timeout=timedelta(hours=2),
+    on_failure_callback=run_failed,
+    default_args={"owner": "vietjob", "retries": 1, "retry_delay": timedelta(minutes=5),
+                  "on_failure_callback": task_failed},
+    doc_md=__doc__,
+    tags=["vietjob", "ops"],
+) as dag:
+
+    @task(execution_timeout=timedelta(minutes=30))
+    def backup() -> str:
+        from pathlib import Path
+
+        from ops.backup import create
+
+        return str(create(Path("/backup")))
+
+    backup() >> SparkJobOperator(
+        task_id="iceberg_maintenance",
+        container=os.environ.get("SPARK_CONTAINER", "vietjob-spark-1"),
+        job="maintenance.py",
+        job_args=["--keep-days", "14"],
+        execution_timeout=timedelta(minutes=45),
+        pool="spark_local",
+    )

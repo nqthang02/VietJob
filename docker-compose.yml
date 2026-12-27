@@ -34,6 +34,7 @@ x-airflow-common: &airflow-common
     AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD}
     AWS_REGION: us-east-1
     SPARK_CONTAINER: vietjob-spark-1
+    POSTGRES_CONTAINER: vietjob-postgres-1
     # ---- kho crawl trên GitHub cho những ngày máy tắt ----
     CRAWL_ARCHIVE_KEY: ${CRAWL_ARCHIVE_KEY:-}
     CRAWL_ARCHIVE_REPO: ${CRAWL_ARCHIVE_REPO:-}
@@ -44,6 +45,8 @@ x-airflow-common: &airflow-common
     - ./dags:/opt/airflow/dags:ro
     - ./crawlers:/opt/vietjob/crawlers:ro
     - ./schemas:/opt/vietjob/schemas:ro
+    - ./ops:/opt/vietjob/ops:ro
+    - ${BACKUP_DIR:-./backup}:/backup
     - airflow-logs:/opt/airflow/logs
     - /var/run/docker.sock:/var/run/docker.sock
   depends_on: &airflow-depends-on
