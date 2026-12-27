@@ -25,11 +25,12 @@ def check() -> None:
     vocab = queries.load_vocabulary()
     print(f"từ điển: {len(vocab.skills)} kỹ năng, {len(vocab.roles)} chức danh, {len(vocab.cities)} tỉnh/thành")
     title, (cities, _) = vocab.understand_title("data ennnginer"), vocab.understand_city("hcm")
-    jobs = queries.find_jobs(title=title.value, cities=cities)
-    print(f"jobs 'data ennnginer' @ hcm -> {title.value} @ {cities}: {len(jobs)} tin")
+    found = queries.find_jobs(title=title.value, skills=["Python", "SQL"], cities=cities)
+    jobs = found.jobs
+    print(f"jobs 'data ennnginer' @ hcm -> {title.value} @ {cities}: {found.total} tin, dữ liệu {found.latest}")
     for job in jobs[:5]:
         print("  ", job["title"], "|", job["company_name"], "|",
-              format_salary(job["salary_min_vnd"], job["salary_max_vnd"]), "|", job["source"])
+              format_salary(job["salary_min_vnd"], job["salary_max_vnd"]), "|", job["source"], "|", job["matched_skills"], job["posted_date_key"])
     print("SQL injection thử:", queries.skill_stats("x' OR '1'='1"))  # phải trả về None
 
 

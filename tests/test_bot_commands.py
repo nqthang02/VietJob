@@ -1,6 +1,7 @@
 """Chạy nguyên lệnh Discord với interaction giả và truy vấn giả (không cần mạng, Trino hay token)."""
 
 import asyncio
+from datetime import timedelta
 from types import SimpleNamespace
 
 import discord
@@ -8,6 +9,7 @@ import pytest
 from discord import app_commands
 
 from bot import commands, queries
+from bot.text import today
 from tests.test_bot_pager import make_jobs
 from tests.test_bot_search import VOCAB
 
@@ -33,9 +35,9 @@ class FakeInteraction:
 def run(monkeypatch):
     calls = []
 
-    def fake_find_jobs(title, skill, cities, level):
-        calls.append((title, skill, cities, level))
-        return make_jobs(25)
+    def fake_find_jobs(title, skills, cities, level, since):
+        calls.append((title, skills, cities, level, since))
+        return queries.SearchResult(make_jobs(25), 25, {"itviec": today()})
 
     monkeypatch.setattr(queries, "load_vocabulary", lambda: VOCAB)
     monkeypatch.setattr(queries, "find_jobs", fake_find_jobs)
@@ -61,6 +63,7 @@ def test_all_commands_register_with_autocomplete():
         params = {p.name: p for p in tree.get_command("jobs").parameters}
         assert not any(p.required for p in params.values())
         assert [n for n, p in params.items() if p.autocomplete] == ["title", "skill", "city"]
+        assert (await tree.get_command("jobs")._params["skill"].autocomplete(None, "Python, ja"))[0].value == "Python, Java"
         found = await tree.get_command("jobs")._params["title"].autocomplete(None, "data en")
         assert found[0].value == "Data Engineer"
     asyncio.run(go())
@@ -68,7 +71,7 @@ def test_all_commands_register_with_autocomplete():
 
 def test_typo_is_corrected_and_user_is_told(run):
     interaction, calls = run("jobs", title="data ennnginer", city="hcm")
-    assert calls == [("Data Engineer", None, ["Hồ Chí Minh"], None)]
+    assert calls == [("Data Engineer", [], ["Hồ Chí Minh"], None, None)]
     message = interaction.sent[0]
     assert "data ennnginer" in message.content and "Data Engineer" in message.content
     assert len(message.embed.fields) == 10 and message.view.pages == 3
@@ -76,7 +79,7 @@ def test_typo_is_corrected_and_user_is_told(run):
 
 def test_city_only_and_no_note_when_spelled_right(run):
     interaction, calls = run("jobs", city="Đà Nẵng")
-    assert calls == [(None, None, ["Đà Nẵng"], None)]
+    assert calls == [(None, [], ["Đà Nẵng"], None, None)]
     assert not interaction.sent[0].content
 
 
@@ -96,7 +99,7 @@ def test_unknown_word_does_not_guess(run):
 
 
 def test_no_result_for_combination(run, monkeypatch):
-    monkeypatch.setattr(queries, "find_jobs", lambda *_: [])
+    monkeypatch.setattr(queries, "find_jobs", lambda *_: queries.SearchResult([], 0, {"itviec": today()}))
     interaction, _ = run("jobs", title="Data Engineer", level="Director")
     assert "Thử bỏ bớt một ô" in interaction.sent[0].content
 
@@ -116,3 +119,29 @@ def test_skill_command_corrects_typo(run, monkeypatch):
     assert "Python" in interaction.sent[0].embed.title and "pyhton" in interaction.sent[0].content
     interaction, _ = run("skill", skill="python")
     assert not interaction.sent[0].content
+
+
+def test_several_skills_with_typo_and_unknown(run):
+    interaction, calls = run("jobs", skill="pyhton, SQL; sql, zzzzzz")
+    assert calls[0][1] == ["Python", "SQL"]
+    text = interaction.sent[0].content
+    assert "pyhton" in text and "zzzzzz" in text       # báo từ đã sửa và từ không hiểu, nhưng vẫn tìm
+
+
+def test_only_unknown_skills_does_not_search(run):
+    interaction, calls = run("jobs", skill="zzzzzz")
+    assert not calls and "Không tìm thấy kỹ năng" in interaction.sent[0].content
+
+
+@pytest.mark.parametrize("days", [0, 7])
+def test_posted_filter_alone_is_enough(run, days):
+    interaction, calls = run("jobs", posted=days)
+    assert calls[0][4] == today() - timedelta(days=days) and not interaction.private
+
+
+def test_old_data_is_flagged(run, monkeypatch):
+    old = today() - timedelta(days=14)
+    monkeypatch.setattr(queries, "find_jobs", lambda *_: queries.SearchResult(make_jobs(1), 1, {"itviec": old}))
+    interaction, _ = run("jobs", skill="Python")
+    assert "14 ngày trước" in interaction.sent[0].content
+    assert f"{old:%d/%m/%Y}" in interaction.sent[0].embed.footer.text
