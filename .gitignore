@@ -18,6 +18,9 @@ derby.log
 # File crawl mã hóa (python -m crawlers.archive crawl)
 archive/
 
+# Bản sao lưu dữ liệu (ops/backup.py)
+backup/
+
 # IDE / OS
 .vscode/
 .idea/
