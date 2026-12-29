@@ -16,10 +16,10 @@ export async function render(_params, { signal }) {
   const rows = d.row_counts;
 
   return [
-    h("div", { class: "page-head" },
+    h("section", { class: "band" }, h("div", { class: "wrap" },
       h("h1", {}, healthy ? "Dữ liệu mới và đạt mọi kiểm tra" : stale ? "Có nguồn lâu chưa cập nhật" : d.checks.length ? "Có kiểm tra chưa đạt" : "Chưa có kết quả kiểm tra"),
-      h("p", { class: "soft" }, `Dữ liệu ngày ${fullDate(d.as_of)}, đưa lên lúc ${dateTime(d.published_at)}. Pipeline chạy lúc 7 giờ sáng hằng ngày.`)),
-    h("div", { class: "grid" },
+      h("p", {}, `Dữ liệu ngày ${fullDate(d.as_of)}, đưa lên lúc ${dateTime(d.published_at)}. Pipeline chạy lúc 7 giờ sáng hằng ngày.`))),
+    h("div", { class: "wrap body" }, h("div", { class: "grid" },
       panel({
         title: "Đường đi của dữ liệu", wide: true,
         note: "Dữ liệu chỉ được đưa lên khi không có kiểm tra bắt buộc nào thất bại. Nếu có, trang này giữ bản đúng gần nhất.",
@@ -44,7 +44,7 @@ export async function render(_params, { signal }) {
         note: `Kết quả ngày ${fullDate(d.quality_date)}. ${broken ? "Lỗi bắt buộc sẽ chặn việc đưa dữ liệu lên." : "Mục cảnh báo cho phép một tỷ lệ nhỏ dòng chưa đạt."}`,
         chart: table(["Kiểm tra", "Kết quả", "Loại", "Dòng chưa đạt", "Cho phép"], d.checks.map((c) => [
           c.name, c.passed ? status("good", "Đạt") : c.severity === "ERROR" ? status("critical", "Lỗi") : status("warning", "Cảnh báo"),
-          c.severity === "ERROR" ? "Bắt buộc" : "Cảnh báo", c.bad_rows, c.max_ratio ? percent(c.max_ratio) : "0"])),
-      })),
+          c.severity === "ERROR" ? "Bắt buộc" : "Cảnh báo", c.bad_rows, c.max_ratio ? percent(c.max_ratio) : 0])),
+      }))),
   ];
 }
