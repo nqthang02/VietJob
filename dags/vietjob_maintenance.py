@@ -1,7 +1,7 @@
 """
 ### Bảo trì hằng tuần
 
-`backup` ─► `iceberg_maintenance`
+`check_services` ─► `backup` ─► `iceberg_maintenance`
 
 - **backup**: Postgres + MinIO ra thư mục `BACKUP_DIR` trên máy host, đọc lại để kiểm tra, giữ 4 bản gần nhất.
 - **iceberg_maintenance**: gộp file nhỏ, bỏ snapshot quá 14 ngày, xóa file mồ côi.
@@ -18,7 +18,10 @@ import pendulum
 from airflow.sdk import DAG, task
 
 from alerts import run_failed, task_failed
+from services import SERVICES, wait_for
 from spark_job import SparkJobOperator
+
+SPARK_CONTAINER = os.environ.get("SPARK_CONTAINER", "vietjob-spark-1")
 
 with DAG(
     dag_id="vietjob_maintenance",
@@ -35,6 +38,10 @@ with DAG(
     tags=["vietjob", "ops"],
 ) as dag:
 
+    @task(execution_timeout=timedelta(minutes=10))
+    def check_services() -> None:
+        wait_for([SPARK_CONTAINER, *SERVICES])
+
     @task(execution_timeout=timedelta(minutes=30))
     def backup() -> str:
         from pathlib import Path
@@ -43,9 +50,9 @@ with DAG(
 
         return str(create(Path("/backup")))
 
-    backup() >> SparkJobOperator(
+    check_services() >> backup() >> SparkJobOperator(
         task_id="iceberg_maintenance",
-        container=os.environ.get("SPARK_CONTAINER", "vietjob-spark-1"),
+        container=SPARK_CONTAINER,
         job="maintenance.py",
         job_args=["--keep-days", "14"],
         execution_timeout=timedelta(minutes=45),

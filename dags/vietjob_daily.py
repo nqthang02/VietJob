@@ -10,6 +10,7 @@ check_spark ─┼► [itviec:       crawl ─► bronze ─► silver] ─┼�
                                                            └─► sources_ok
 ```
 
+- **check_spark**: chờ tối đa 5 phút cho Spark, MinIO và Hive Metastore bật xong.
 - **crawl** (Python, chạy trong Airflow): lấy dữ liệu nguồn, kiểm tra JSON Schema,
   ghi `s3://landing/...`; bản ghi lỗi vào `s3://quarantine/...`. Task fail nếu > 20% bản ghi lỗi
   hoặc số tin tụt hơn một nửa so với lần trước; khi đó dữ liệu landing cũ được giữ nguyên.
@@ -38,11 +39,11 @@ import os
 from datetime import timedelta
 
 import pendulum
-from airflow.providers.standard.operators.bash import BashOperator
 from airflow.providers.standard.operators.empty import EmptyOperator
 from airflow.sdk import DAG, Param, TaskGroup, task
 
 from alerts import run_failed, send, task_failed
+from services import SERVICES, wait_for
 from spark_job import SparkJobOperator
 
 # Thêm nguồn: hiện thực crawler + parser Silver rồi thêm tên vào đây.
@@ -102,14 +103,11 @@ with DAG(
     doc_md=__doc__,
     tags=["vietjob", "lakehouse"],
 ) as dag:
-    check_spark = BashOperator(
-        task_id="check_spark",
-        bash_command=(
-            f'[ -n "$(docker ps -q --filter name=^{SPARK_CONTAINER}$ --filter status=running)" ] '
-            f'|| {{ echo "Container {SPARK_CONTAINER} chưa chạy: docker compose --profile compute up -d"; exit 1; }}'
-        ),
-        retries=0,
-    )
+    @task(task_id="check_spark", execution_timeout=timedelta(minutes=10))
+    def wait_for_services() -> None:
+        wait_for([SPARK_CONTAINER, *SERVICES])
+
+    check_spark = wait_for_services()
 
     @task(retries=2, retry_delay=timedelta(minutes=5), execution_timeout=timedelta(minutes=20))
     def crawl(source: str, crawl_date: str, allow_volume_drop: str) -> dict:

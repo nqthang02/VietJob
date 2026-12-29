@@ -50,3 +50,8 @@ def test_every_failure_is_reported():
 def test_process_date_uses_vietnam_time(utc, local):
     from datetime import datetime
     assert vietjob_daily.local_date(datetime.fromisoformat(utc)) == local
+
+
+def test_everything_waits_for_services():
+    assert not TASKS["check_spark"].upstream_task_ids
+    assert {f"{s}.crawl" for s in CRAWLERS} | {"archive_sync"} <= TASKS["check_spark"].downstream_task_ids
