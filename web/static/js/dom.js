@@ -18,6 +18,10 @@ export function safeUrl(url) {
   try { return ["http:", "https:"].includes(new URL(url).protocol) ? url : null; } catch { return null; }
 }
 
+// Bản công khai trên GitHub Pages: chỉ có file tĩnh, không có API và không có mục Tìm việc
+export const isStatic = document.documentElement.dataset.mode === "static";
+export const jobsHref = (params) => (isStatic ? null : hashFor("tim-viec", params));
+
 export function hashFor(page, params = {}) {
   const query = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== "" && v != null && v !== false));
   return `#/${page}${query.size ? `?${query}` : ""}`;

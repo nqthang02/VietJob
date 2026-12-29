@@ -1,11 +1,15 @@
 import { hideTooltip } from "./charts.js";
-import { h, hashFor } from "./dom.js";
+import { h, hashFor, isStatic } from "./dom.js";
 import * as analysis from "./pages/analysis.js";
 import * as jobs from "./pages/jobs.js";
 import * as overview from "./pages/overview.js";
 import * as system from "./pages/system.js";
 
 const PAGES = { "tong-quan": overview, "phan-tich": analysis, "tim-viec": jobs, "he-thong": system };
+if (isStatic) {
+  delete PAGES["tim-viec"];
+  document.querySelector('.topbar nav a[href="#/tim-viec"]').remove();
+}
 const main = document.querySelector("main");
 let current = { name: null, update: null };
 let request;
@@ -46,7 +50,7 @@ async function show() {
   } catch (error) {
     if (error.name === "AbortError") return;
     current = { name: null, update: null };
-    main.replaceChildren(h("div", { class: "empty" }, h("h1", {}, "Chưa tải được dữ liệu"), h("p", { class: "soft" }, error.message),
+    main.replaceChildren(h("div", { class: "wrap empty" }, h("h1", {}, "Chưa tải được dữ liệu"), h("p", { class: "soft" }, error.message),
       h("button", { class: "button", type: "button", onclick: show }, "Thử lại")));
   } finally {
     if (!signal.aborted) main.classList.remove("loading");

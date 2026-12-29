@@ -22,10 +22,14 @@ export const dateTime = (iso) => new Intl.DateTimeFormat("vi-VN", {
   hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Ho_Chi_Minh",
 }).format(new Date(iso));
 
+export function daysAgo(iso) {
+  const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10); // ngày hiện tại ở Việt Nam
+  return Math.round((Date.parse(today) - Date.parse(iso)) / 864e5);
+}
+
 export function postedAgo(iso) {
   if (!iso) return null;
-  const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
-  const days = Math.round((Date.parse(today) - Date.parse(iso)) / 864e5);
+  const days = daysAgo(iso);
   if (days <= 0) return "đăng hôm nay";
   return days === 1 ? "đăng hôm qua" : `đăng ${days} ngày trước`;
 }
