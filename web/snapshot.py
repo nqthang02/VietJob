@@ -54,7 +54,7 @@ class Job:
         return frozenset(s.lower() for s in self.skills)
 
 
-@dataclass
+@dataclass(eq=False)   # so theo danh tính -> dùng được làm khóa cache
 class Snapshot:
     as_of: date
     published_at: datetime

@@ -95,6 +95,13 @@ def test_salary_needs_enough_samples():
     assert few["median"] is None and few["samples"] == 2
 
 
+def test_every_job_with_salary_is_one_dot_tagged_with_its_roles():
+    data = insights.overview(snapshot(), TODAY)
+    names = [r["name"] for r in data["roles"]]
+    assert [(d["salary"], [names[i] for i in d["roles"]]) for d in data["dots"]] == [
+        (20e6, ["Data Engineer"]), (40e6, ["Data Engineer"])]
+
+
 def test_role_does_not_list_its_own_name_as_a_skill():
     data = insights.role(snapshot(), "Data Engineer")
     assert data["jobs_with_skills"] == 2
@@ -155,6 +162,12 @@ def test_pages_do_not_repeat_jobs(monkeypatch):
     pages = [TestClient(web_app.app).get("/api/jobs", params={"page": p}).json()["jobs"] for p in (1, 2, 3)]
     assert [len(p) for p in pages] == [20, 20, 5]
     assert len({j["url"] for p in pages for j in p}) == 45
+
+
+def test_unchanged_data_is_not_sent_again(client):
+    first = client.get("/api/overview")
+    again = client.get("/api/overview", headers={"If-None-Match": first.headers["etag"]})
+    assert again.status_code == 304 and not again.content
 
 
 def test_site_is_read_only_and_sends_security_headers(client):

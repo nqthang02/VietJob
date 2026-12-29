@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from collections import Counter, defaultdict
 from datetime import date, timedelta
+from functools import lru_cache
 
 from bot.roles import ROLE_GROUPS, role_group
 from bot.text import SOURCE_LABELS, STALE_AFTER_DAYS, from_key
@@ -40,9 +41,20 @@ def count_items(jobs: list[Job], field: str, limit: int, skip: frozenset[str] = 
     return [{"name": name, "jobs": n} for name, n in sorted(counts.items(), key=lambda x: (-x[1], x[0]))[:limit]]
 
 
-def role_demand(snapshot: Snapshot, limit: int = 12) -> list[dict]:
-    found = [{"name": group[0], "jobs": len(find_jobs(snapshot.jobs, title=group[0]))} for group in ROLE_GROUPS]
-    return sorted((r for r in found if r["jobs"]), key=lambda r: (-r["jobs"], r["name"]))[:limit]
+@lru_cache(maxsize=2)
+def role_members(snapshot: Snapshot) -> dict[str, frozenset[str]]:
+    """{tên vị trí: các việc thuộc vị trí đó}, vị trí nhiều việc nhất trước. Một việc có thể thuộc nhiều vị trí."""
+    found = {group[0]: frozenset(f.job.canonical_job_key for f in find_jobs(snapshot.jobs, title=group[0]))
+             for group in ROLE_GROUPS}
+    return dict(sorted(((name, jobs) for name, jobs in found.items() if jobs), key=lambda x: (-len(x[1]), x[0])))
+
+
+def salary_dots(snapshot: Snapshot) -> list[dict]:
+    """Mỗi việc có ghi lương là một chấm. Không kèm tiêu đề hay công ty: chỉ cần mức lương và vị trí."""
+    members = list(role_members(snapshot).values())
+    dots = [{"salary": job.salary_mid, "roles": [i for i, jobs in enumerate(members) if job.canonical_job_key in jobs]}
+            for job in snapshot.unique_jobs if job.salary_mid is not None]
+    return sorted(dots, key=lambda d: d["salary"])
 
 
 def source_status(snapshot: Snapshot, now: date) -> list[dict]:
@@ -67,6 +79,7 @@ def daily_postings(snapshot: Snapshot) -> list[dict]:
     return [{"date": day, "counts": counts.get(day, {})} for day in days]
 
 
+@lru_cache(maxsize=2)
 def overview(snapshot: Snapshot, now: date) -> dict:
     mart = snapshot.overview
     since = snapshot.as_of - timedelta(days=RECENT_DAYS - 1)
@@ -78,7 +91,9 @@ def overview(snapshot: Snapshot, now: date) -> dict:
         "with_salary": mart["jobs_with_salary"],
         "postings": mart["active_jobs"],
         "recent": sum(1 for j in snapshot.unique_jobs if j.posted and j.posted >= since),
-        "roles": role_demand(snapshot),
+        "roles": [{"name": name, "jobs": len(jobs)} for name, jobs in role_members(snapshot).items()],
+        "salary": salary_stats(snapshot.unique_jobs),
+        "dots": salary_dots(snapshot),
         "skills": [{"name": s["skill_name"], "jobs": s["active_jobs"], "median_salary": s["median_salary_vnd"],
                     "samples": s["jobs_with_salary"]} for s in snapshot.skills[:12]],
         "cities": [{"name": c["city"], "jobs": c["active_jobs"], "entry_level": c["entry_level_jobs"]}
