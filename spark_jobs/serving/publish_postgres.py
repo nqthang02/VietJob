@@ -19,6 +19,7 @@ Chạy: spark-submit spark_jobs/serving/publish_postgres.py --date 2026-11-30
 
 import json
 import os
+from datetime import date, timedelta
 
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
@@ -40,6 +41,9 @@ TABLES = [
     "mart_overview", "mart_skill_demand", "mart_location_demand", "mart_salary_by_level",
     "mart_job_function", "mart_top_companies", "mart_daily_postings", "mart_source_overview",
 ]
+# Kết quả kiểm tra chất lượng: ứng dụng web hiển thị, nhưng web không đọc được Iceberg
+QUALITY_TABLE = "quality_checks"
+QUALITY_HISTORY_DAYS = 30
 
 
 class Postgres:
@@ -87,6 +91,11 @@ def flatten_arrays(df: DataFrame) -> DataFrame:
     return df
 
 
+def recent_quality_checks(results: DataFrame, as_of: date) -> DataFrame:
+    since = as_of - timedelta(days=QUALITY_HISTORY_DAYS - 1)
+    return results.filter(F.col("as_of_date").between(since, as_of))
+
+
 def main() -> None:
     args = parse_args("Publish Gold -> Postgres (Blue/Green)", with_source=False)
     spark = get_spark("serving-publish")
@@ -109,8 +118,10 @@ def main() -> None:
     # 2. Ghi vào slot đích
     expected = {}
     props = {"user": DB_USER, "password": DB_PASSWORD, "driver": "org.postgresql.Driver"}
-    for table in TABLES:
-        df = flatten_arrays(spark.table(f"gold.{table}")).cache()
+    sources = {table: spark.table(f"gold.{table}") for table in TABLES}
+    sources[QUALITY_TABLE] = recent_quality_checks(spark.table("quality.check_results"), args.date)
+    for table, source in sources.items():
+        df = flatten_arrays(source).cache()
         expected[table] = df.count()
         df.write.jdbc(JDBC_URL, f"{target}.{table}", mode="overwrite", properties=props)
         df.unpersist()
@@ -128,7 +139,7 @@ def main() -> None:
 
     # 4. Chuyển slot: DROP + CREATE (thay vì CREATE OR REPLACE) để chịu được thay đổi cột
     swap = []
-    for table in TABLES:
+    for table in sources:
         swap += [
             f"DROP VIEW IF EXISTS {PUBLIC_SCHEMA}.{table}",
             f"CREATE VIEW {PUBLIC_SCHEMA}.{table} AS SELECT * FROM {target}.{table}",
