@@ -4,7 +4,9 @@
 
 Pipeline tự động: mỗi sáng thu thập tin tuyển dụng IT từ VietnamWorks, ITviec và CareerViet, xử lý qua kiến trúc Medallion trên lakehouse (Spark + Apache Iceberg), rồi phục vụ một trang web gồm số liệu thị trường, phân tích theo vị trí và tìm việc, cùng dashboard Superset và Discord bot.
 
-![Trang tổng quan](docs/images/web-overview.png)
+**Xem thử: https://nqthang02.github.io/VietJob/** (bản công khai, chỉ gồm số liệu tổng hợp)
+
+[![Trang tổng quan: phân bố lương của các việc IT đang tuyển](docs/images/web-overview.png)](https://nqthang02.github.io/VietJob/)
 
 ## Kiến trúc
 
@@ -57,6 +59,7 @@ CareerViet (HTML)  ┘   [Airflow 07:00]                  └─► MinIO quaran
 - **Sao lưu đã được khôi phục thử.** Mỗi tuần sao lưu, tự đọc lại để kiểm tra, rồi mới dọn snapshot Iceberg cũ. Đã khôi phục vào một hệ thống trống và đối chiếu giống hệt bản gốc.
 - **Blue/Green serving.** Dữ liệu mới được ghi vào schema đang không dùng, kiểm tra số dòng khớp, rồi mới chuyển view trong một transaction. Dashboard không bao giờ thấy dữ liệu đang ghi dở, và có thể rollback tức thì.
 - **Trang web nhẹ, chỉ đọc.** Nạp dữ liệu serving vào bộ nhớ trong một transaction, tự nạp lại khi có bản publish mới. Chỉ cần Postgres và khoảng 65 MB RAM, nên xem được cả khi Spark, Trino, Airflow đang tắt.
+- **Công khai mà không mở cổng nào.** Trang công khai là bản tĩnh do pipeline xuất ra và đẩy lên GitHub Pages. Airflow, MinIO, Postgres không nhận kết nối nào từ Internet, và bản này không chứa nội dung tin của các trang tuyển dụng.
 - **Dashboard-as-code.** Dashboard Superset được tạo bằng script gọi REST API, có version trong git.
 
 ## Chạy thử
@@ -89,7 +92,7 @@ dags/          Airflow DAG
 superset/      dashboard-as-code
 bot/           Discord bot (truy vấn Gold qua Trino)
 web/           trang web chỉ đọc: API FastAPI và giao diện trong static/
-ops/           sao lưu và khôi phục
+ops/           sao lưu, khôi phục, xuất bản trang lên GitHub Pages
 docker/        Dockerfile và cấu hình từng service
 tests/         pytest: crawler, bot, web, Spark + Iceberg, cấu trúc DAG
 docs/          hướng dẫn và mô hình dữ liệu
@@ -104,4 +107,5 @@ docs/          hướng dẫn và mô hình dữ liệu
 - [x] Crawl hằng ngày trên GitHub Actions, tự bù những ngày máy local tắt
 - [x] Sao lưu, khôi phục và bảo trì bảng Iceberg hằng tuần
 - [x] Trang web: tổng quan, phân tích vị trí, tìm việc, trạng thái hệ thống
+- [x] Báo việc mới qua Discord, trang công khai trên GitHub Pages
 - [ ] Biểu đồ xu hướng kỹ năng theo thời gian (cần tích lũy dữ liệu)
