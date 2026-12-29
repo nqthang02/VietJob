@@ -39,6 +39,10 @@ x-airflow-common: &airflow-common
     # ---- kho crawl trên GitHub cho những ngày máy tắt ----
     CRAWL_ARCHIVE_KEY: ${CRAWL_ARCHIVE_KEY:-}
     CRAWL_ARCHIVE_REPO: ${CRAWL_ARCHIVE_REPO:-}
+    # ---- trang công khai trên GitHub Pages ----
+    WEB_CONTAINER: vietjob-web-1
+    SITE_REPO: ${SITE_REPO:-}
+    SITE_DEPLOY_TOKEN: ${SITE_DEPLOY_TOKEN:-}
     # ---- báo lỗi pipeline ----
     DISCORD_ALERT_WEBHOOK_URL: ${DISCORD_ALERT_WEBHOOK_URL:-}
     AIRFLOW__API__BASE_URL: http://localhost:8081   # để link log trong thông báo mở được từ máy host
