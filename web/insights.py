@@ -91,7 +91,8 @@ def overview(snapshot: Snapshot, now: date) -> dict:
         "with_salary": mart["jobs_with_salary"],
         "postings": mart["active_jobs"],
         "recent": sum(1 for j in snapshot.unique_jobs if j.posted and j.posted >= since),
-        "roles": [{"name": name, "jobs": len(jobs)} for name, jobs in role_members(snapshot).items()],
+        "roles": [{"name": name, "names": role_group(name), "jobs": len(jobs)}
+                  for name, jobs in role_members(snapshot).items()],
         "salary": salary_stats(snapshot.unique_jobs),
         "dots": salary_dots(snapshot),
         "skills": [{"name": s["skill_name"], "jobs": s["active_jobs"], "median_salary": s["median_salary_vnd"],
