@@ -6,11 +6,13 @@ Chạy trên máy: uvicorn web.app:app --port 8090 (cần SERVING_DB_PASSWORD)
 from __future__ import annotations
 
 import logging
+import time
 from datetime import timedelta
 from pathlib import Path
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from bot.search import Match, suggest, suggest_in_list
@@ -35,15 +37,33 @@ SECURITY_HEADERS = {
 
 # Tắt trang /docs: nó tải JavaScript từ mạng ngoài, trái với CSP ở trên
 app = FastAPI(title="VietJob", docs_url=None, redoc_url=None)
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 store = SnapshotStore()
+STARTED = int(time.time())
 
 
-def snapshot() -> Snapshot:
+class NotModified(Exception):
+    def __init__(self, etag: str) -> None:
+        self.etag = etag
+
+
+@app.exception_handler(NotModified)
+def not_modified(_: Request, exc: NotModified) -> Response:
+    return Response(status_code=304, headers={"ETag": exc.etag})
+
+
+def snapshot(request: Request, response: Response) -> Snapshot:
     try:
-        return store.get()
+        data = store.get()
     except Exception as error:
         log.exception("Chưa đọc được dữ liệu serving")
         raise HTTPException(503, "Chưa đọc được dữ liệu. Kiểm tra Postgres và lần publish gần nhất.") from error
+    # Câu trả lời chỉ đổi khi có bản publish mới, sang ngày mới, hoặc web được cập nhật
+    etag = f'W/"{data.published_at.timestamp():.0f}-{today():%Y%m%d}-{STARTED}"'
+    if request.headers.get("if-none-match") == etag:
+        raise NotModified(etag)
+    response.headers["ETag"] = etag
+    return data
 
 
 Data = Annotated[Snapshot, Depends(snapshot)]
@@ -54,8 +74,8 @@ Text = Annotated[str, Query(max_length=100)]
 async def add_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers.update(SECURITY_HEADERS)
-    # Trình duyệt luôn hỏi lại máy chủ; file không đổi thì chỉ nhận 304, không tải lại
-    response.headers["Cache-Control"] = "no-store" if request.url.path.startswith("/api/") else "no-cache"
+    # Trình duyệt luôn hỏi lại máy chủ; nội dung không đổi thì chỉ nhận 304, không tải lại
+    response.headers["Cache-Control"] = "no-cache"
     return response
 
 
