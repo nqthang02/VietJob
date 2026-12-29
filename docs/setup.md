@@ -162,6 +162,18 @@ docker compose --profile web up -d --build      # http://localhost:8090
 | `/salary` | P25 / trung vị / P75 lương theo cấp bậc |
 | `/stats` | tổng quan thị trường và từng nguồn |
 
+### Báo việc mới
+
+| Lệnh | Tác dụng |
+|---|---|
+| `/alert add title:Data Engineer city:hcm` | báo vào kênh đang gõ mỗi khi có việc mới khớp; cần chức danh hoặc kỹ năng, tối đa 5 điều kiện mỗi người |
+| `/alert list` | xem các điều kiện và lần kiểm tra gần nhất |
+| `/alert remove` | tắt một điều kiện |
+
+Bot kiểm tra 5 phút một lần xem pipeline đã publish bản mới chưa, rồi chỉ gửi những việc chưa từng báo. Pipeline chạy
+lúc 7h sáng; máy bật trễ thì báo trễ, không mất tin. Không có việc mới thì bot im lặng.
+Điều kiện lưu trong Postgres `serving` (schema `bot`), nên nằm trong bản sao lưu hằng tuần.
+
 ## Báo lỗi pipeline qua Discord
 
 Tạo webhook ở một kênh riêng (Edit Channel → Integrations → Webhooks), điền `DISCORD_ALERT_WEBHOOK_URL` trong `.env`,
