@@ -93,7 +93,7 @@ Thay `vietnamworks` bằng `itviec` hoặc `careerviet` cho các nguồn khác.
 ## Test
 
 ```bash
-.venv/Scripts/python -m pytest                       # crawler, kho crawl, bot, cảnh báo (vài giây)
+.venv/Scripts/python -m pytest                       # crawler, kho crawl, bot, web, cảnh báo (vài giây)
 .venv/Scripts/python -m ruff check .                 # lint
 docker compose --profile test run --rm spark-test    # Spark + Iceberg (1-3 phút)
 ```
@@ -117,6 +117,24 @@ GitHub Actions crawl lúc khoảng 06:17 hằng ngày (`.github/workflows/daily-
 GitHub tự tắt lịch chạy nếu repo không có hoạt động nào trong 60 ngày; khi đó vào tab Actions bật lại.
 Ngày bị loại vì thiếu tin được báo qua Discord một lần; muốn thử lại thì xóa `_rejected.json` của ngày đó
 trong bucket `quarantine`.
+
+## Trang web
+
+```bash
+docker compose --profile web up -d --build      # http://localhost:8090
+```
+
+| Trang | Nội dung |
+|---|---|
+| Tổng quan | số việc đang tuyển, lương theo cấp bậc, vị trí và kỹ năng được cần nhiều, tin theo ngày |
+| Phân tích | chọn một vị trí: kỹ năng đi kèm, lương so với thị trường, nơi làm việc, công ty |
+| Tìm việc | lọc theo vị trí, kỹ năng, nơi làm, cấp bậc, ngày đăng, nguồn; địa chỉ trang giữ nguyên bộ lọc |
+| Hệ thống | lần cập nhật, trạng thái từng nguồn, kết quả kiểm tra chất lượng 30 ngày |
+
+- Chỉ cần Postgres. Kết nối ở chế độ chỉ đọc, và cổng chỉ mở trên máy này. Đổi cổng bằng `WEB_HOST_PORT` trong `.env`.
+- Dữ liệu được giữ trong bộ nhớ; tối đa 30 giây sau khi pipeline publish, trang dùng bản mới.
+- Cách hiểu từ khóa và cách tìm giống bot (`bot/roles.py`, `bot/search.py`), nên hai nơi cho cùng kết quả.
+- Đổi màu, phông chữ, khoảng cách: sửa `web/static/css/tokens.css`. Sửa file trong `web/` xong thì chạy lại lệnh trên.
 
 ## Discord bot
 

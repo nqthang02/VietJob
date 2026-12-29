@@ -62,7 +62,7 @@ flowchart LR
 | MinIO `landing/`, `quarantine/` | file JSON thô theo ngày crawl |
 | MinIO `lakehouse/` | dữ liệu các bảng Bronze/Silver/Gold (Parquet) và metadata Iceberg (snapshot, schema) |
 | Postgres `metastore` | danh mục bảng của Hive Metastore: tên bảng → file metadata Iceberg hiện tại |
-| Postgres `serving` | bản sao Gold cho dashboard (Blue/Green) |
+| Postgres `serving` | bản sao Gold cho dashboard và trang web (Blue/Green), kèm `quality_checks`: kết quả kiểm tra 30 ngày gần nhất |
 | Postgres `airflow`, `superset` | metadata của Airflow và Superset |
 
 | Tầng | Cách ghi | Idempotent nhờ |

@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/nqthang02/VietJob/actions/workflows/ci.yml/badge.svg)](https://github.com/nqthang02/VietJob/actions/workflows/ci.yml)
 
-Pipeline tự động: mỗi sáng thu thập tin tuyển dụng IT từ VietnamWorks, ITviec và CareerViet, xử lý qua kiến trúc Medallion trên lakehouse (Spark + Apache Iceberg), rồi phục vụ dashboard phân tích thị trường và Discord bot tra cứu tin.
+Pipeline tự động: mỗi sáng thu thập tin tuyển dụng IT từ VietnamWorks, ITviec và CareerViet, xử lý qua kiến trúc Medallion trên lakehouse (Spark + Apache Iceberg), rồi phục vụ một trang web gồm số liệu thị trường, phân tích theo vị trí và tìm việc, cùng dashboard Superset và Discord bot.
 
-![Dashboard](docs/images/dashboard.png)
+![Trang tổng quan](docs/images/web-overview.png)
 
 ## Kiến trúc
 
@@ -19,8 +19,8 @@ CareerViet (HTML)  ┘   [Airflow 07:00]                  └─► MinIO quaran
                          │  schema-on-read     MERGE (SCD1)                                  │
                          └───────────────────────────────────────────┬───────────────────────┘
                                          │                           │
-                                       Trino            Postgres (Blue/Green) ─► Superset
-                                         │
+                                       Trino            Postgres (Blue/Green) ─┬─► Trang web (FastAPI)
+                                         │                                   └─► Superset
                                     Discord bot
 ```
 
@@ -32,7 +32,7 @@ CareerViet (HTML)  ┘   [Airflow 07:00]                  └─► MinIO quaran
 | Xử lý | Apache Spark 3.5 |
 | Truy vấn | Trino |
 | Điều phối | Apache Airflow 3.3 |
-| Serving / BI | PostgreSQL 16, Apache Superset 6.1, Discord bot (discord.py) |
+| Serving / BI | PostgreSQL 16, FastAPI + JavaScript thuần, Apache Superset 6.1, Discord bot (discord.py) |
 | Hạ tầng | Docker Compose (chạy trong khoảng 6 GB RAM) |
 
 ## Các điểm kỹ thuật chính
@@ -56,20 +56,26 @@ CareerViet (HTML)  ┘   [Airflow 07:00]                  └─► MinIO quaran
 - **Máy tắt vẫn có dữ liệu.** GitHub Actions crawl hộ VietnamWorks và CareerViet mỗi sáng, lưu bản mã hóa; pipeline tự nạp bù các ngày thiếu. ITviec từ chối máy chủ GitHub nên chỉ crawl khi máy bật.
 - **Sao lưu đã được khôi phục thử.** Mỗi tuần sao lưu, tự đọc lại để kiểm tra, rồi mới dọn snapshot Iceberg cũ. Đã khôi phục vào một hệ thống trống và đối chiếu giống hệt bản gốc.
 - **Blue/Green serving.** Dữ liệu mới được ghi vào schema đang không dùng, kiểm tra số dòng khớp, rồi mới chuyển view trong một transaction. Dashboard không bao giờ thấy dữ liệu đang ghi dở, và có thể rollback tức thì.
+- **Trang web nhẹ, chỉ đọc.** Nạp dữ liệu serving vào bộ nhớ trong một transaction, tự nạp lại khi có bản publish mới. Chỉ cần Postgres và khoảng 65 MB RAM, nên xem được cả khi Spark, Trino, Airflow đang tắt.
 - **Dashboard-as-code.** Dashboard Superset được tạo bằng script gọi REST API, có version trong git.
 
 ## Chạy thử
 
 ```bash
 cp .env.example .env    # đổi các mật khẩu change-me-*
-docker compose --profile compute --profile orchestration --profile serving up -d
+docker compose --profile compute --profile orchestration --profile serving --profile web up -d
 ```
 
 1. Mở Airflow tại http://localhost:8081 → bật và trigger DAG `vietjob_daily`.
 2. Tạo dashboard: `docker compose exec superset python /app/vietjob/bootstrap_dashboard.py`
 3. Mở dashboard tại http://localhost:8088/superset/dashboard/vietjob-market/
-4. (Tùy chọn) Discord bot: điền `DISCORD_BOT_TOKEN` trong `.env`, rồi `docker compose --profile compute --profile bot up -d`.
+4. Mở trang web tại http://localhost:8090: Tổng quan, Phân tích, Tìm việc, Hệ thống.
+5. (Tùy chọn) Discord bot: điền `DISCORD_BOT_TOKEN` trong `.env`, rồi `docker compose --profile compute --profile bot up -d`.
    Lệnh trên Discord: `/jobs title:Data Engineer skill:Python, SQL city:hcm`, `/skill`, `/top-skills`, `/salary`, `/stats`.
+
+Dashboard Superset:
+
+![Dashboard Superset](docs/images/dashboard.png)
 
 Chi tiết: [docs/setup.md](docs/setup.md). Sơ đồ kiến trúc dữ liệu, ERD star schema và quy tắc chuẩn hóa: [docs/data-model.md](docs/data-model.md).
 
@@ -82,9 +88,10 @@ spark_jobs/    bronze/ silver/ gold/ serving/ + common/ (bảng chuẩn hóa)
 dags/          Airflow DAG
 superset/      dashboard-as-code
 bot/           Discord bot (truy vấn Gold qua Trino)
+web/           trang web chỉ đọc: API FastAPI và giao diện trong static/
 ops/           sao lưu và khôi phục
 docker/        Dockerfile và cấu hình từng service
-tests/         pytest: crawler, bot, Spark + Iceberg, cấu trúc DAG
+tests/         pytest: crawler, bot, web, Spark + Iceberg, cấu trúc DAG
 docs/          hướng dẫn và mô hình dữ liệu
 ```
 
@@ -96,4 +103,5 @@ docs/          hướng dẫn và mô hình dữ liệu
 - [x] Test cho Spark, cổng chất lượng dữ liệu, CI, báo lỗi qua Discord
 - [x] Crawl hằng ngày trên GitHub Actions, tự bù những ngày máy local tắt
 - [x] Sao lưu, khôi phục và bảo trì bảng Iceberg hằng tuần
+- [x] Trang web: tổng quan, phân tích vị trí, tìm việc, trạng thái hệ thống
 - [ ] Biểu đồ xu hướng kỹ năng theo thời gian (cần tích lũy dữ liệu)
