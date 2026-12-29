@@ -2,6 +2,7 @@
 
 import pytest
 import vietjob_daily
+from airflow.sdk.exceptions import AirflowSkipException
 
 from crawlers import CRAWLERS
 from spark_job import SparkJobOperator
@@ -20,6 +21,14 @@ def test_nothing_is_published_without_quality_check():
     assert TASKS["publish_serving"].upstream_task_ids == {"quality_check"}
     assert TASKS["quality_check"].upstream_task_ids == {"marts"}
     assert TASKS["publish_serving"].trigger_rule == TASKS["quality_check"].trigger_rule == "all_success"
+
+
+def test_public_site_only_shows_published_data(monkeypatch):
+    task = TASKS["publish_site"]
+    assert task.upstream_task_ids == {"publish_serving"} and not task.downstream_task_ids
+    monkeypatch.delenv("SITE_DEPLOY_TOKEN", raising=False)
+    with pytest.raises(AirflowSkipException):
+        task.python_callable()
 
 
 def test_one_broken_source_does_not_stop_the_others_but_is_visible():

@@ -5,7 +5,7 @@ Mỗi sáng: crawl tin tuyển dụng IT từ nhiều nguồn -> Bronze -> Silve
 
 ```
              ┌► [vietnamworks: crawl ─► bronze ─► silver] ─┐
-check_spark ─┼► [itviec:       crawl ─► bronze ─► silver] ─┼─► gold ─► marts ─► quality_check ─► publish_serving
+check_spark ─┼► [itviec:       crawl ─► bronze ─► silver] ─┼─► gold ─► marts ─► quality_check ─► publish_serving ─► publish_site
              └► [careerviet:   crawl ─► bronze ─► silver] ─┤
                                                            └─► sources_ok
 ```
@@ -21,6 +21,7 @@ check_spark ─┼► [itviec:       crawl ─► bronze ─► silver] ─┼�
   (trigger_rule `all_done`); tin của nguồn lỗi giữ trạng thái của lần crawl thành công gần nhất.
   Task **sources_ok** fail khi có nguồn lỗi -> cả run vẫn hiện màu đỏ, lỗi không bị che giấu.
 - **archive_sync -> archive_load**: bù những ngày máy tắt từ kho crawl trên GitHub (`crawlers/archive.py`).
+- **publish_site**: đưa số liệu tổng hợp lên GitHub Pages (`ops/site.py`). Bỏ qua khi chưa đặt `SITE_DEPLOY_TOKEN`.
 - **Báo lỗi**: task hết lượt thử lại hoặc run treo quá 2 giờ -> gửi vào kênh Discord riêng qua webhook
   (`DISCORD_ALERT_WEBHOOK_URL`, xem `dags/alerts.py`).
 - Mọi bước idempotent theo ngày xử lý -> có thể **Clear** để chạy lại an toàn.
@@ -41,6 +42,7 @@ from datetime import timedelta
 import pendulum
 from airflow.providers.standard.operators.empty import EmptyOperator
 from airflow.sdk import DAG, Param, TaskGroup, task
+from airflow.sdk.exceptions import AirflowSkipException
 
 from alerts import run_failed, send, task_failed
 from services import SERVICES, wait_for
@@ -121,7 +123,16 @@ with DAG(
     marts = spark_submit("marts", "gold/build_marts.py")
     quality = spark_submit("quality_check", "quality/check_gold.py")
     publish = spark_submit("publish_serving", "serving/publish_postgres.py")
-    gold >> marts >> quality >> publish
+    # Trang công khai: bước phụ, chưa cấu hình token thì bỏ qua chứ không báo lỗi
+    @task(retries=2, execution_timeout=timedelta(minutes=5))
+    def publish_site() -> str:
+        if not os.environ.get("SITE_DEPLOY_TOKEN", "").strip():
+            raise AirflowSkipException("Chưa đặt SITE_DEPLOY_TOKEN trong .env")
+        from ops.site import publish as publish_pages
+
+        return publish_pages()
+
+    gold >> marts >> quality >> publish >> publish_site()
 
     # Ngày máy tắt: lấy bản crawl do GitHub Actions lưu hộ. Không có gì để bù -> bỏ qua, không ảnh hưởng bước sau
     @task.short_circuit(ignore_downstream_trigger_rules=False, retries=2, execution_timeout=timedelta(minutes=20))
