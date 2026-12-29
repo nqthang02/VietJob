@@ -1,8 +1,9 @@
 import { get } from "../api.js";
 import { bars, panel, salaryRuler } from "../charts.js";
 import { combobox } from "../combobox.js";
-import { h, hashFor } from "../dom.js";
+import { h, hashFor, isStatic, jobsHref } from "../dom.js";
 import { LEVELS, count, million, percent } from "../format.js";
+import { salaryField } from "../salary-field.js";
 import { fact } from "./overview.js";
 
 export const title = "Phân tích";
@@ -11,29 +12,36 @@ const FEW_SAMPLES = 10;
 
 export async function render(params, { navigate, signal }) {
   const wanted = params.get("vi-tri") || DEFAULT_ROLE;
-  const d = await get("role", { title: wanted }, signal);
+  const [d, market] = await Promise.all([get("role", { title: wanted }, signal), get("overview", {}, signal)]);
   const show = (value) => value && navigate("phan-tich", { "vi-tri": value });
   const picker = combobox({ id: "role", field: "title", value: d.jobs ? d.title : wanted, onpick: show });
   picker.input.addEventListener("focus", () => picker.input.select());
-  const head = h("div", { class: "role-picker" }, h("label", { for: "role" }, "Vị trí cần phân tích"), picker.element);
+  const band = (...content) => h("section", { class: "band" }, h("div", { class: "wrap" }, content,
+    h("div", { class: "band-form" }, h("div", {}, h("label", { for: "role" }, "Xem vị trí khác"), picker.element),
+      h("div", { class: "chips" }, (d.jobs ? market.roles.slice(0, 5).map((r) => r.name) : d.suggestions).map((name) =>
+        h("a", { href: hashFor("phan-tich", { "vi-tri": name }) }, name))))));
 
   if (!d.jobs) {
-    return [head, h("div", { class: "empty" }, h("h1", {}, `Chưa có tin nào cho “${wanted}”`),
-      d.suggestions?.length ? h("div", { class: "chips" }, d.suggestions.map((s) => h("a", { href: hashFor("phan-tich", { "vi-tri": s }) }, s)))
-        : h("p", { class: "soft" }, "Thử một tên vị trí phổ biến hơn, ví dụ Backend Developer hoặc Tester."))];
+    return [band(h("h1", {}, `Chưa có tin nào cho “${wanted}”`),
+      h("p", {}, d.suggestions.length ? "Có phải bạn tìm một trong các vị trí dưới đây?" : "Thử một tên phổ biến hơn, ví dụ Backend Developer hoặc Tester."))];
   }
 
-  const jobsLink = (extra) => hashFor("tim-viec", { "vi-tri": d.title, ...extra });
+  const jobsLink = (extra) => jobsHref({ "vi-tri": d.title, ...extra });
+  // Vị trí thuộc một nhóm đã biết thì làm sáng được trên phân bố lương chung
+  const group = market.roles.find((r) => r.names.some((name) => d.names.includes(name)));
+  const field = group && salaryField(market);
+  field?.select(group.name);
   const salaryRows = [
     { name: d.title, note: `${count(d.jobs)} việc`, ...d.salary },
     { name: "Toàn thị trường", note: `${count(d.market_jobs)} việc`, compare: true, ...d.market_salary },
   ];
   return [
-    head,
-    h("div", { class: "page-head" },
-      h("h1", {}, d.title),
-      h("p", { class: "insight" }, summary(d)),
-      d.names.length > 1 && h("p", { class: "soft small" }, `Gồm cả các tên gọi: ${d.names.filter((n) => n !== d.title).join(", ")}.`)),
+    band(h("h1", {}, d.title),
+      h("p", {}, summary(d)),
+      d.names.length > 1 && h("p", { class: "aside" }, `Gồm cả các tên gọi: ${d.names.filter((n) => n !== d.title).join(", ")}.`),
+      field && field.element,
+      field && h("p", { class: "aside" }, `Mỗi chấm là một việc có ghi lương (triệu đồng mỗi tháng); chấm cam là ${d.title}.`)),
+    h("div", { class: "wrap body" },
     d.typed && h("p", { class: "notice" }, `Không có “${d.typed}”, đang hiển thị “${d.title}”.`),
     h("dl", { class: "facts" },
       fact("Đang tuyển", count(d.jobs), `${percent(d.jobs / d.market_jobs)} thị trường IT`),
@@ -43,7 +51,7 @@ export async function render(params, { navigate, signal }) {
     h("div", { class: "grid" },
       d.skills.length > 0 && panel({
         title: "Kỹ năng thường đi kèm", wide: true,
-        note: `Tỷ lệ trong ${count(d.jobs_with_skills)} tin có ghi kỹ năng. Bấm vào để xem tin ưu tiên theo kỹ năng đó.`,
+        note: `Tỷ lệ trong ${count(d.jobs_with_skills)} tin có ghi kỹ năng. ${isStatic ? "Trỏ vào để so với toàn thị trường." : "Bấm vào để xem tin ưu tiên theo kỹ năng đó."}`,
         chart: bars(d.skills.map((s) => ({
           name: s.name, value: s.share, label: percent(s.share), href: jobsLink({ "ky-nang": s.name }),
           tip: `${s.name}: ${count(s.jobs)} tin ${d.title}, tức ${percent(s.share)}\nToàn thị trường: ${percent(s.market_share)}`,
@@ -69,7 +77,7 @@ export async function render(params, { navigate, signal }) {
         chart: bars(d.companies.map((c) => ({ name: c.name, value: c.jobs }))),
         data: { columns: ["Công ty", "Số việc"], rows: d.companies.map((c) => [c.name, c.jobs]) },
       })),
-    h("p", { class: "empty" }, h("a", { class: "button", href: jobsLink() }, `Xem ${count(d.jobs)} việc ${d.title} đang tuyển`)),
+    !isStatic && h("p", { class: "next" }, h("a", { class: "button", href: jobsLink() }, `Xem ${count(d.jobs)} việc ${d.title} đang tuyển`))),
   ];
 }
 
