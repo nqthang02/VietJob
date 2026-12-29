@@ -126,7 +126,7 @@ docker compose --profile web up -d --build      # http://localhost:8090
 
 | Trang | Nội dung |
 |---|---|
-| Tổng quan | số việc đang tuyển, lương theo cấp bậc, vị trí và kỹ năng được cần nhiều, tin theo ngày |
+| Tổng quan | phân bố lương từng việc theo vị trí được chọn, số việc đang tuyển, lương theo cấp bậc, vị trí và kỹ năng được cần nhiều, tin theo ngày |
 | Phân tích | chọn một vị trí: kỹ năng đi kèm, lương so với thị trường, nơi làm việc, công ty |
 | Tìm việc | lọc theo vị trí, kỹ năng, nơi làm, cấp bậc, ngày đăng, nguồn; địa chỉ trang giữ nguyên bộ lọc |
 | Hệ thống | lần cập nhật, trạng thái từng nguồn, kết quả kiểm tra chất lượng 30 ngày |
@@ -135,6 +135,24 @@ docker compose --profile web up -d --build      # http://localhost:8090
 - Dữ liệu được giữ trong bộ nhớ; tối đa 30 giây sau khi pipeline publish, trang dùng bản mới.
 - Cách hiểu từ khóa và cách tìm giống bot (`bot/roles.py`, `bot/search.py`), nên hai nơi cho cùng kết quả.
 - Đổi màu, phông chữ, khoảng cách: sửa `web/static/css/tokens.css`. Sửa file trong `web/` xong thì chạy lại lệnh trên.
+
+### Trang công khai trên GitHub Pages
+
+Địa chỉ: https://nqthang02.github.io/VietJob/. Đây là bản tĩnh: ba mục Tổng quan, Phân tích, Hệ thống, chỉ gồm số liệu tổng hợp.
+Mục Tìm việc chỉ có trên máy, vì tiêu đề và link tin là nội dung của các trang tuyển dụng.
+
+```bash
+SITE_REPO=chủ-repo/tên-repo python -m ops.site      # cập nhật bằng tay, cần container web đang chạy
+```
+
+Lệnh này dùng tài khoản Git đã đăng nhập trên máy và ghi đè nhánh `gh-pages`. Để pipeline tự cập nhật mỗi ngày (task `publish_site`):
+
+1. GitHub → Settings → Developer settings → Fine-grained tokens → Generate new token.
+2. Repository access: chỉ chọn repo này. Permissions: chỉ `Contents: Read and write`.
+3. Điền `SITE_DEPLOY_TOKEN` và `SITE_REPO` vào `.env`, rồi `docker compose --profile orchestration up -d`.
+
+Chưa đặt token thì task `publish_site` được bỏ qua, pipeline vẫn chạy bình thường. Khi token hết hạn, task báo lỗi qua Discord.
+Muốn gỡ trang: xóa nhánh `gh-pages`, hoặc tắt Pages trong Settings của repo.
 
 ## Discord bot
 
@@ -243,6 +261,7 @@ docker compose $P down -v  # XÓA toàn bộ dữ liệu (MinIO, Postgres, log A
 - **Airflow gọi Spark bằng `docker exec`**: không phải cài Java/Spark vào image Airflow, code job được mount sẵn vào container spark.
   Đánh đổi là phải mount `docker.sock` (Airflow có quyền điều khiển Docker), chỉ chấp nhận được ở môi trường dev local.
   Production sẽ dùng SparkKubernetesOperator / EMR / Spark Connect.
+- **Trang công khai là file tĩnh trên GitHub Pages, không phải máy chủ**: số liệu chỉ đổi mỗi ngày một lần nên không cần API chạy thường trực. Miễn phí, không ngủ như các gói máy chủ miễn phí, và không phải mở dịch vụ nào ra Internet.
 - **Superset 6.1 tự build**: image chính thức không kèm driver Postgres từ bản 4.x, nên phải cài thêm `psycopg2-binary`.
   Dashboard được tạo bằng script gọi REST API ([superset/bootstrap_dashboard.py](../superset/bootstrap_dashboard.py)), có version trong git.
 - **Run thủ công trong Airflow 3 không có `logical_date`**: DAG lấy ngày xử lý từ `dag_run.run_after` (giờ VN) thay vì `{{ ds }}`.
