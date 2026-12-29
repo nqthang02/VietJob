@@ -3,9 +3,9 @@ import { count, dayMonth, million } from "./format.js";
 
 const tooltip = document.querySelector(".tooltip");
 
-function hint(el, text) {
+export function hint(el, text) {
   const show = (x, y) => {
-    tooltip.textContent = text;
+    tooltip.textContent = typeof text === "function" ? text() : text;
     tooltip.hidden = false;
     const box = tooltip.getBoundingClientRect();
     tooltip.style.left = `${Math.max(8, Math.min(x + 14, innerWidth - box.width - 8))}px`;
@@ -26,9 +26,10 @@ export function hideTooltip() { tooltip.hidden = true; }
 addEventListener("scroll", hideTooltip, { passive: true });
 
 export function table(columns, rows) {
-  const numeric = columns.map((_, i) => rows.length > 0 && rows.every((r) => r[i] == null || typeof r[i] === "number"));
+  const isNumber = (value) => value == null || typeof value === "number" || /^[\d.,]+%$/.test(value);
+  const numeric = columns.map((_, i) => rows.length > 0 && rows.every((r) => isNumber(r[i])));
   const cell = (value) => (value == null ? "–" : typeof value === "number" ? new Intl.NumberFormat("vi-VN").format(value) : value);
-  return h("div", { class: "scroll-x" }, h("table", {},
+  return h("div", { class: "scroll-x", tabindex: 0, role: "group", "aria-label": `Bảng: ${columns.join(", ")}` }, h("table", {},
     h("thead", {}, h("tr", {}, columns.map((c, i) => h("th", { scope: "col", class: numeric[i] && "number" }, c)))),
     h("tbody", {}, rows.map((row) => h("tr", {}, row.map((v, i) => h("td", { class: numeric[i] && "number" }, cell(v))))))));
 }

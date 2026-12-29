@@ -1,8 +1,27 @@
+/* Phân bố lương: mỗi chấm là một việc */
+.field { margin-top: 1.75rem; }
+.field svg { display: block; width: 100%; overflow: visible; }
+.field-dot { fill: var(--dot); }
+.field-dot.lit { fill: var(--dot-lit); }
+.field-axis { stroke: var(--hero-line); }
+.field-tick, .field-label { font-size: var(--text-s); fill: var(--hero-soft); }
+.field-tick { text-anchor: middle; font-variant-numeric: tabular-nums; }
+.field-label { paint-order: stroke; stroke: var(--hero); stroke-width: 6px; stroke-linejoin: round; }
+.field-label.lit { fill: var(--dot-lit); font-weight: 600; }
+.field-median { stroke: var(--hero-soft); stroke-dasharray: 6 4; stroke-width: 1.5; }
+.field-median.lit { stroke: var(--dot-lit); }
+.field-bin { fill: transparent; }
+.field-bin:hover { fill: rgb(255 255 255 / .07); }
+.field-readout { margin-top: 1rem; display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.25rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .field-dot { transition: transform .55s cubic-bezier(.2, .8, .3, 1), fill .25s; }
+}
+
 /* Thanh ngang xếp hạng */
 .bars { display: grid; gap: .1rem; }
 .bar-row { display: grid; grid-template-columns: minmax(6rem, 11rem) 1fr 3.2rem; align-items: center; gap: .75rem; min-height: 1.9rem; color: inherit; text-decoration: none; border-radius: 4px; }
 a.bar-row:hover .bar-name { color: var(--accent-ink); text-decoration: underline; }
-.bar-name { font-size: var(--text-s); line-height: 1.3; }
+.bar-name { font-size: var(--text-s); line-height: 1.3; padding-block: .25rem; overflow-wrap: anywhere; }
 .bar-track { height: 14px; position: relative; }
 .bar-fill { height: 100%; min-width: 2px; background: var(--accent); border-radius: 0 4px 4px 0; }
 .bar-row:hover .bar-fill { filter: brightness(1.1); }
@@ -14,18 +33,18 @@ a.bar-row:hover .bar-name { color: var(--accent-ink); text-decoration: underline
 .ruler-name strong { display: block; font-weight: 600; line-height: 1.3; }
 .ruler-name span, .ruler-value span { font-size: var(--text-s); color: var(--ink-soft); }
 .ruler-track { position: relative; align-self: stretch; background-image: linear-gradient(to right, var(--line) 1px, transparent 1px); background-size: var(--tick) 100%; border-right: 1px solid var(--line); }
-.ruler-band { position: absolute; top: calc(50% - 7px); height: 14px; background: var(--band); border-radius: 4px; }
-.ruler-median { position: absolute; top: calc(50% - 8px); width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); }
-.ruler-row.compare .ruler-band { background: var(--compare-band); }
+.ruler-band { position: absolute; top: calc(50% - 7px); height: 14px; background: var(--range); border-radius: 4px; }
+.ruler-median { position: absolute; top: calc(50% - 8px); width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--accent); border: 2px solid var(--page); }
+.ruler-row.compare .ruler-band { background: var(--compare-range); }
 .ruler-row.compare .ruler-median { background: var(--compare); }
-.ruler-missing { position: absolute; left: .75rem; top: 50%; transform: translateY(-50%); padding-inline: .3rem; font-size: var(--text-s); color: var(--ink-soft); background: var(--surface); }
+.ruler-missing { position: absolute; left: .75rem; top: 50%; transform: translateY(-50%); padding-inline: .3rem; font-size: var(--text-s); color: var(--ink-soft); background: var(--page); }
 .ruler-value { text-align: right; line-height: 1.3; }
 .ruler-value strong { display: block; font-weight: 600; }
 .ruler-axis { position: relative; height: 1.4rem; font-size: var(--text-s); color: var(--ink-soft); font-variant-numeric: tabular-nums; }
 .ruler-axis span { position: absolute; top: .25rem; transform: translateX(-50%); white-space: nowrap; }
 .ruler-key { display: flex; flex-wrap: wrap; gap: .3rem 1.25rem; font-size: var(--text-s); color: var(--ink-soft); margin-top: .9rem; }
 .ruler-key span { display: inline-flex; align-items: center; gap: .45rem; }
-.key-band { width: 26px; height: 10px; border-radius: 3px; background: var(--band); }
+.key-band { width: 26px; height: 10px; border-radius: 3px; background: var(--range); }
 .key-dot { width: 11px; height: 11px; border-radius: 50%; background: var(--accent); }
 
 /* Cột chồng theo ngày */
