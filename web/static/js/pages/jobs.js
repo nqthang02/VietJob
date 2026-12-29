@@ -27,18 +27,21 @@ export async function render(params, { navigate, signal }) {
   const source = select("nguon", "f-source", [["", "Tất cả"], ...options.sources.map((s) => [s.id, s.name])]);
   const salary = h("input", { type: "checkbox", onchange: () => change("co-luong", salary.checked ? "1" : "") });
 
-  const field = (label, id, control, note, full) => h("div", { class: full && "full" }, h("label", { for: id }, label), control, note && h("p", { class: "hint" }, note));
+  const field = (label, id, control, note) => h("div", {}, h("label", { for: id }, label), control, note && h("p", { class: "hint" }, note));
   const results = h("div", { class: "results", "aria-live": "polite" });
-  const page = h("div", { class: "search" },
-    h("form", { class: "filters", onsubmit: (e) => e.preventDefault() },
-      field("Vị trí", "f-title", role.element, null, true),
-      field("Kỹ năng", "f-skill", skill.element, "Cách nhau bằng dấu phẩy. Tin khớp nhiều kỹ năng xếp trước.", true),
-      field("Nơi làm việc", "f-city", city),
+  const band = h("section", { class: "band" }, h("div", { class: "wrap" },
+    h("h1", {}, "Tìm việc"),
+    h("div", { class: "search-main", role: "search" },
+      field("Vị trí", "f-title", role.element, "Gõ sai hay không dấu vẫn hiểu."),
+      field("Kỹ năng", "f-skill", skill.element, "Cách nhau bằng dấu phẩy. Khớp nhiều xếp trước."),
+      field("Nơi làm việc", "f-city", city))));
+  const body = h("div", { class: "wrap body" },
+    h("div", { class: "filters", role: "group", "aria-label": "Lọc thêm" },
       field("Cấp bậc", "f-level", level),
       field("Ngày đăng", "f-days", days),
       field("Nguồn", "f-source", source),
-      h("label", { class: "check full" }, salary, "Chỉ tin có ghi lương"),
-      h("div", { class: "full" }, h("button", { class: "plain-button", type: "button", onclick: () => navigate("tim-viec") }, "Xóa bộ lọc"))),
+      h("label", { class: "check" }, salary, "Chỉ tin có ghi lương"),
+      h("button", { class: "plain-button", type: "button", onclick: () => navigate("tim-viec") }, "Xóa bộ lọc")),
     results);
 
   // Đổi bộ lọc chỉ vẽ lại danh sách, không vẽ lại ô nhập -> không mất con trỏ đang gõ
@@ -57,7 +60,7 @@ export async function render(params, { navigate, signal }) {
     }
   }
   await update(params, signal);
-  return { nodes: [h("div", { class: "page-head" }, h("h1", {}, "Tìm việc")), page], update };
+  return { nodes: [band, body], update };
 }
 
 function list(d, params, navigate) {
@@ -93,8 +96,8 @@ function card(job) {
   const url = safeUrl(job.url);
   return h("article", { class: "job" },
     h("h3", {}, url ? h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, job.title) : job.title),
-    h("p", { class: `job-salary${salary ? "" : " hidden-salary"}` }, salary ?? "Không ghi lương"),
+    h("div", { class: "job-side" }, h("p", { class: salary && "job-salary" }, salary ?? "Không ghi lương"), h("p", {}, postedAgo(job.posted))),
     h("p", { class: "job-company" }, job.company ?? "Không ghi tên công ty"),
-    h("p", { class: "job-meta" }, [job.cities.join(", "), LEVELS[job.level], postedAgo(job.posted), job.source].filter(Boolean).join(" · ")),
+    h("ul", { class: "job-meta" }, [job.cities.join(", "), LEVELS[job.level], job.source].filter(Boolean).map((text) => h("li", {}, text))),
     skills.length > 0 && h("ul", { class: "job-skills", "aria-label": "Kỹ năng" }, skills.map((s) => h("li", { class: matched.has(s.toLowerCase()) && "matched" }, s))));
 }
