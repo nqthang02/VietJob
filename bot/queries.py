@@ -13,7 +13,7 @@ from datetime import date
 
 from trino.dbapi import connect
 
-from bot.roles import role_pattern
+from bot.roles import LEVEL_TITLE_PATTERNS, role_pattern
 from bot.search import Vocabulary
 from bot.text import from_key
 
@@ -85,13 +85,6 @@ def load_vocabulary() -> Vocabulary:
         cities=[c["city"] for c in cities],
         latest=latest_updates(),
     )
-
-
-# Cấp bậc nhận ra được từ tiêu đề, cho các nguồn không ghi cấp bậc (ITviec, phần lớn CareerViet)
-LEVEL_TITLE_PATTERNS = {
-    "Intern": r"\bintern(ship)?s?\b|thực tập",
-    "Fresher": r"\bfreshers?\b|mới tốt nghiệp",
-}
 
 
 @dataclass

@@ -20,6 +20,7 @@ from bot import queries
 from bot.roles import same_role_names
 from bot.search import Match, Vocabulary, suggest, suggest_in_list
 from bot.text import (
+    SOURCE_LABELS,
     format_million,
     format_salary,
     page_count,
@@ -34,7 +35,6 @@ from bot.text import (
 log = logging.getLogger(__name__)
 
 COLOR = discord.Color.from_rgb(43, 108, 176)
-SOURCE_LABELS = {"vietnamworks": "VietnamWorks", "itviec": "ITviec", "careerviet": "CareerViet"}
 
 
 def footer(embed: discord.Embed, latest: dict[str, date]) -> discord.Embed:

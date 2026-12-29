@@ -94,3 +94,16 @@ def role_pattern(text: str) -> str:
         options.append("".join(f"(?<!{re.escape(p)})" for p in blocked) + whole_word_pattern(name)
                        + "".join(f"(?!{re.escape(s)})" for s in _foreign_suffixes(name, group)))
     return "|".join(options)
+
+
+def python_role_pattern(text: str) -> str:
+    r"""Như role_pattern nhưng theo cú pháp Python: module `re` không có \p{L} (chữ) và \p{N} (số)."""
+    return (role_pattern(text).replace(r"[\p{L}\p{N}#+]", r"(?:[^\W_]|[#+])")
+            .replace(r"[\p{L}\p{N}]", r"[^\W_]"))
+
+
+# Cấp bậc nhận ra được từ tiêu đề, cho các nguồn không ghi cấp bậc (ITviec, phần lớn CareerViet)
+LEVEL_TITLE_PATTERNS = {
+    "Intern": r"\bintern(ship)?s?\b|thực tập",
+    "Fresher": r"\bfreshers?\b|mới tốt nghiệp",
+}

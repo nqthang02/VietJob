@@ -2,15 +2,12 @@ import re
 
 import pytest
 
-from bot.roles import ROLE_GROUPS, role_pattern, same_role_names
+from bot.roles import ROLE_GROUPS, python_role_pattern, same_role_names
 from bot.text import strip_accents
 
 
 def matches(typed: str, title: str) -> bool:
-    # \p{L} là cú pháp của Trino, đổi sang cú pháp Python tương đương để test
-    pattern = role_pattern(typed).replace(r"[\p{L}\p{N}]", r"[^\W_]").replace(
-        r"[\p{L}\p{N}#+]", r"(?:[^\W_]|[#+])")
-    return re.search(pattern, title.lower()) is not None
+    return re.search(python_role_pattern(typed), title.lower()) is not None
 
 
 def test_each_name_belongs_to_one_group():

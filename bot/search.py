@@ -156,7 +156,8 @@ class Vocabulary:
         known = {s.lower(): s for s in self.skills}
         if text.lower() in known:
             return Match(known[text.lower()])
-        shortcut = SKILL_SHORTCUTS.get(text.lower())
+        # "Spark", "Kafka", "Airflow": gần như không ai gõ kèm chữ Apache
+        shortcut = SKILL_SHORTCUTS.get(text.lower()) or known.get(f"apache {text.lower()}")
         if shortcut and shortcut.lower() in known:
             return Match(shortcut)
         if skills_only:
