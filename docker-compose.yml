@@ -328,6 +328,12 @@ services:
       DISCORD_GUILD_ID: ${DISCORD_GUILD_ID:-}
       TRINO_HOST: trino
       TRINO_PORT: "8080"
+      # Lưu điều kiện báo việc mới và biết khi nào có bản publish mới
+      SERVING_DB_HOST: postgres
+      SERVING_DB_PASSWORD: ${SERVING_DB_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
     mem_limit: 256m
     restart: unless-stopped   # tự bật lại khi Docker khởi động lại
 

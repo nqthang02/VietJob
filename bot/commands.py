@@ -17,10 +17,12 @@ from discord import app_commands
 from discord.ext import tasks
 
 from bot import queries
+from bot.alerts import MAX_ALERTS_PER_USER, MAX_MATCHES, AlertStore, JobAlert, TooManyAlerts
 from bot.roles import same_role_names
 from bot.search import Match, Vocabulary, suggest, suggest_in_list
 from bot.text import (
     SOURCE_LABELS,
+    VIETNAM,
     format_million,
     format_salary,
     page_count,
@@ -73,6 +75,22 @@ def job_field(job: dict, wanted: list[str], now: date) -> tuple[str, str]:
     return truncate(job["title"], 100), "\n".join(line for line in lines if line)
 
 
+def jobs_embed(heading: str, jobs: list[dict], wanted: list[str], footer_text: str, start: int = 1) -> discord.Embed:
+    embed = discord.Embed(title=truncate(heading, 200), color=COLOR)
+    embed.set_footer(text=footer_text)
+    now = today()
+    for number, job in enumerate(jobs, start):
+        name, value = job_field(job, wanted, now)
+        embed.add_field(name=f"{number}. {name}", value=value, inline=False)
+    # Link dài bất thường: bỏ link dài nhất (vẫn giữ tin) cho tới khi vừa, nếu không Discord từ chối cả trang
+    while len(embed) > EMBED_MAX_CHARS:
+        index, field_ = max(enumerate(embed.fields), key=lambda item: len(item[1].value))
+        if "[Xem tin](" not in field_.value:
+            break
+        embed.set_field_at(index, name=field_.name, value=field_.value.rsplit("\n", 1)[0], inline=False)
+    return embed
+
+
 class JobPager(discord.ui.View):
     """Danh sách tin chia trang bằng nút Trước/Sau. Giữ sẵn toàn bộ kết quả của một lần tìm."""
 
@@ -96,21 +114,10 @@ class JobPager(discord.ui.View):
 
     def embed(self) -> discord.Embed:
         start = self.page * PAGE_SIZE
-        embed = discord.Embed(title=truncate(self.heading, 200), color=COLOR)
         count = f"{self.total} tin" + (f" (xem được {len(self.jobs)} tin đầu)" if self.total > len(self.jobs) else "")
-        embed.set_footer(text=" • ".join(filter(None, [
-            f"Trang {self.page + 1}/{self.pages}", count, self.updated and f"Dữ liệu {self.updated:%d/%m/%Y}"])))
-        now = today()
-        for number, job in enumerate(self.jobs[start:start + PAGE_SIZE], start + 1):
-            name, value = job_field(job, self.wanted, now)
-            embed.add_field(name=f"{number}. {name}", value=value, inline=False)
-        # Link dài bất thường: bỏ link dài nhất (vẫn giữ tin) cho tới khi vừa, nếu không Discord từ chối cả trang
-        while len(embed) > EMBED_MAX_CHARS:
-            index, field = max(enumerate(embed.fields), key=lambda item: len(item[1].value))
-            if "[Xem tin](" not in field.value:
-                break
-            embed.set_field_at(index, name=field.name, value=field.value.rsplit("\n", 1)[0], inline=False)
-        return embed
+        footer_text = " • ".join(filter(None, [
+            f"Trang {self.page + 1}/{self.pages}", count, self.updated and f"Dữ liệu {self.updated:%d/%m/%Y}"]))
+        return jobs_embed(self.heading, self.jobs[start:start + PAGE_SIZE], self.wanted, footer_text, start + 1)
 
     async def interaction_check(self, interaction: discord.Interaction) -> bool:
         if interaction.user.id == self.owner_id:
@@ -145,6 +152,7 @@ VOCABULARY_MAX_AGE_SECONDS = 30 * 60
 Text = app_commands.Range[str, 1, 60]
 LongText = app_commands.Range[str, 1, 100]
 MAX_SKILLS = 5
+LEVELS = ["Intern", "Fresher", "Experienced", "Manager", "Director"]
 POSTED_CHOICES = {"Hôm nay": 0, "3 ngày qua": 3, "7 ngày qua": 7, "30 ngày qua": 30}
 
 
@@ -172,6 +180,18 @@ class VietJobBot(discord.Client):
         super().__init__(intents=discord.Intents.default(), allowed_mentions=discord.AllowedMentions.none())
         self.tree = app_commands.CommandTree(self)
         self.vocabulary = VocabularyCache()
+        self.alerts = AlertStore()
+
+    @tasks.loop(minutes=5)
+    async def notify_new_jobs(self) -> None:
+        try:
+            await send_new_jobs(self, self.alerts)
+        except Exception as exc:  # Postgres hoặc Trino chưa sẵn sàng -> 5 phút sau thử lại
+            log.warning("Chưa kiểm tra được việc mới: %s", exc)
+
+    @notify_new_jobs.before_loop
+    async def wait_for_login(self) -> None:
+        await self.wait_until_ready()
 
     @tasks.loop(minutes=1)
     async def refresh_vocabulary(self) -> None:
@@ -182,7 +202,9 @@ class VietJobBot(discord.Client):
 
     async def setup_hook(self) -> None:
         register_commands(self.tree, self.vocabulary)
+        register_alert_commands(self.tree, self.vocabulary, self.alerts)
         self.refresh_vocabulary.start()
+        self.notify_new_jobs.start()
         guild_id = os.environ.get("DISCORD_GUILD_ID")
         if guild_id:
             # Đồng bộ vào một server cụ thể: có hiệu lực ngay (đồng bộ toàn cục mất tới 1 giờ)
@@ -230,6 +252,8 @@ def not_understood(label: str, typed: str, match: Match) -> str:
 class Search:
     """Kết quả của lệnh /jobs. error: không hiểu từ khóa nào đó nên chưa tìm."""
     heading: str = ""
+    title: str | None = None
+    cities: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     skills: list[str] = field(default_factory=list)
     result: queries.SearchResult | None = None
@@ -271,6 +295,7 @@ async def search_jobs(cache: VocabularyCache, title: str | None, skill: str | No
         notes.append(correction_note(city, match))
     since = None if posted is None else today() - timedelta(days=posted)
     since_label = next((name.lower() for name, days in POSTED_CHOICES.items() if days == posted), None)
+    found.title, found.cities = title, cities
     found.heading = " • ".join(filter(None, [title, ", ".join(found.skills), level, ", ".join(cities), since_label]))
     found.result = await asyncio.to_thread(queries.find_jobs, title, found.skills, cities, level, since)
     notes.append(stale_warning(found.result.latest, SOURCE_LABELS, today()))
@@ -283,7 +308,7 @@ def register_commands(tree: app_commands.CommandTree, cache: VocabularyCache) ->
     @app_commands.describe(title="Chức danh, ví dụ: Data Engineer, Tester",
                            skill="Một hoặc nhiều kỹ năng, cách nhau bằng dấu phẩy: Python, SQL, AWS",
                            city="Nơi làm việc, ví dụ: hcm, Hà Nội, da nang", level="Cấp bậc", posted="Ngày đăng tin")
-    @app_commands.choices(level=choices(["Intern", "Fresher", "Experienced", "Manager", "Director"]),
+    @app_commands.choices(level=choices(LEVELS),
                           posted=[app_commands.Choice(name=n, value=v) for n, v in POSTED_CHOICES.items()])
     async def jobs(interaction: discord.Interaction, title: Text | None = None, skill: LongText | None = None,
                    city: Text | None = None, level: str | None = None, posted: int | None = None):
@@ -406,3 +431,117 @@ def register_commands(tree: app_commands.CommandTree, cache: VocabularyCache) ->
                       f"{src['also_on_other_sources']} tin cũng có ở nguồn khác",
             )
         await interaction.followup.send(embed=footer(embed, cache.current.latest))
+
+
+async def send_new_jobs(client: discord.Client, store: AlertStore) -> None:
+    """Gửi tin mới cho từng điều kiện chưa được so với bản publish hiện tại."""
+    version = await asyncio.to_thread(store.published_version)
+    if version is None:
+        return
+    for alert in await asyncio.to_thread(store.waiting, version):
+        try:
+            result = await asyncio.to_thread(queries.find_jobs, alert.title, alert.skills, alert.cities, alert.level)
+            new = await asyncio.to_thread(store.unsent, alert, result.jobs)
+            if new:
+                await client.get_partial_messageable(alert.channel_id).send(
+                    f"🔔 <@{alert.user_id}> có **{len(new)} việc mới** khớp **{discord.utils.escape_markdown(alert.label)}**"
+                    + (f", dưới đây là {PAGE_SIZE} tin đầu. Xem đủ bằng `/jobs`." if len(new) > PAGE_SIZE else ""),
+                    embed=jobs_embed(f"Việc mới: {alert.label}", new[:PAGE_SIZE], alert.skills,
+                                     f"Dữ liệu {max(result.latest.values()):%d/%m/%Y} • Tắt bằng /alert remove"),
+                    allowed_mentions=discord.AllowedMentions(users=[discord.Object(alert.user_id)]))
+        except (discord.Forbidden, discord.NotFound):
+            # Kênh đã xóa hoặc bot mất quyền: không ghi là đã gửi, chờ lần publish sau thử lại
+            log.warning("Không gửi được vào kênh của điều kiện #%d", alert.id)
+            new = []
+        except Exception:         # lỗi tạm thời của một điều kiện không được chặn các điều kiện khác
+            log.exception("Chưa xử lý được điều kiện #%d, sẽ thử lại", alert.id)
+            continue
+        await asyncio.to_thread(store.mark_checked, alert, version, [j["canonical_job_key"] for j in new])
+        log.info("Điều kiện #%d: %d việc mới", alert.id, len(new))
+
+
+def register_alert_commands(tree: app_commands.CommandTree, cache: VocabularyCache, store: AlertStore) -> None:
+    group = app_commands.Group(name="alert", description="Tự báo khi có việc mới khớp điều kiện của bạn")
+
+    @group.command(name="add", description="Báo vào kênh này mỗi khi có việc mới khớp (cần chức danh hoặc kỹ năng)")
+    @app_commands.describe(title="Chức danh, ví dụ: Data Engineer", skill="Kỹ năng, cách nhau bằng dấu phẩy",
+                           city="Nơi làm việc, ví dụ: hcm, Hà Nội", level="Cấp bậc")
+    @app_commands.choices(level=choices(LEVELS))
+    async def add(interaction: discord.Interaction, title: Text | None = None, skill: LongText | None = None,
+                  city: Text | None = None, level: str | None = None):
+        if not (title or skill):
+            await interaction.response.send_message("Điền chức danh hoặc kỹ năng nhé, ví dụ: `/alert add title:Data Engineer city:hcm`",
+                                                    ephemeral=True)
+            return
+        permissions = interaction.app_permissions
+        if not (permissions.view_channel and permissions.send_messages and permissions.embed_links):
+            await interaction.response.send_message("Bot chưa có quyền gửi tin vào kênh này. Hãy cấp quyền Send Messages và "
+                                                    "Embed Links, hoặc gõ lệnh ở kênh khác.", ephemeral=True)
+            return
+        await interaction.response.defer(thinking=True)
+        # Đọc phiên bản TRƯỚC khi tìm: nếu publish xen giữa thì lần kiểm tra sau vẫn so lại, không sót tin
+        version = await run_query(interaction, store.published_version)
+        if version is None:
+            return
+        found = await run_query(interaction, search_jobs, cache, title, skill, city, level, None)
+        if found is None:
+            return
+        if found.error:
+            await interaction.followup.send(truncate(found.error, 1900))
+            return
+        if found.result.total > MAX_MATCHES:
+            await interaction.followup.send(f"Điều kiện này đang khớp {found.result.total} việc, sẽ báo quá nhiều. "
+                                            "Thêm chức danh hoặc nơi làm việc để thu hẹp nhé.")
+            return
+        alert = JobAlert(interaction.user.id, interaction.channel_id, found.title, found.skills, found.cities, level, version)
+        try:
+            await asyncio.to_thread(store.add, alert, [j["canonical_job_key"] for j in found.result.jobs])
+        except TooManyAlerts:
+            await interaction.followup.send(f"Bạn đã có {MAX_ALERTS_PER_USER} điều kiện. Xóa bớt bằng `/alert remove`.")
+            return
+        except Exception:
+            log.exception("Không lưu được điều kiện báo việc")
+            await interaction.followup.send("⚠️ Chưa lưu được điều kiện, thử lại sau nhé.")
+            return
+        await interaction.followup.send(truncate("\n".join([
+            *found.notes,
+            f"✅ Đã bật báo việc mới cho **{discord.utils.escape_markdown(alert.label)}** ở kênh này.",
+            f"Hiện có {found.result.total} việc khớp, xem bằng `/jobs`. Từ lần cập nhật sau, bot chỉ báo việc chưa có trong số này."]), 1900))
+
+    @add.autocomplete("title")
+    async def title_suggestions(_: discord.Interaction, current: str):
+        return choices(suggest(current, cache.current.roles))
+
+    @add.autocomplete("skill")
+    async def skill_suggestions(_: discord.Interaction, current: str):
+        return choices(suggest_in_list(current, cache.current.skills))
+
+    @add.autocomplete("city")
+    async def city_suggestions(_: discord.Interaction, current: str):
+        cities = cache.current.cities
+        return choices(resolve_cities(current, cities)[:25] or suggest(current, cities))
+
+    @group.command(name="list", description="Xem các điều kiện báo việc của bạn")
+    async def list_alerts(interaction: discord.Interaction):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        alerts = await run_query(interaction, store.of_user, interaction.user.id)
+        if alerts is None:
+            return
+        lines = [f"**{a.label}** ở <#{a.channel_id}>, kiểm tra gần nhất {a.checked_version.astimezone(VIETNAM):%H:%M %d/%m}"
+                 if a.checked_version else f"**{a.label}** ở <#{a.channel_id}>, chưa kiểm tra lần nào" for a in alerts]
+        await interaction.followup.send("\n".join(lines) or "Bạn chưa có điều kiện nào. Tạo bằng `/alert add`.", ephemeral=True)
+
+    @group.command(name="remove", description="Tắt một điều kiện báo việc")
+    @app_commands.describe(alert="Chọn điều kiện cần tắt")
+    async def remove(interaction: discord.Interaction, alert: int):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        removed = await run_query(interaction, store.remove, alert, interaction.user.id)
+        if removed is not None:
+            await interaction.followup.send("Đã tắt." if removed else "Không thấy điều kiện đó.", ephemeral=True)
+
+    @remove.autocomplete("alert")
+    async def own_alerts(interaction: discord.Interaction, current: str):
+        alerts = await asyncio.to_thread(store.of_user, interaction.user.id)
+        return [app_commands.Choice(name=a.label[:100], value=a.id) for a in alerts if current.lower() in a.label.lower()]
+
+    tree.add_command(group)
