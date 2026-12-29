@@ -5,3 +5,6 @@ pytest>=8.0
 ruff==0.14.0
 # Test bot (nút lật trang)
 -r bot/requirements.txt
+# Test trang web (httpx: TestClient của FastAPI)
+-r web/requirements.txt
+httpx==0.28.1
