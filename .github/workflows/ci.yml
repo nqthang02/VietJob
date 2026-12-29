@@ -33,7 +33,11 @@ jobs:
       - name: Kiểm tra docker-compose.yml
         run: |
           docker compose --env-file .env.example --profile compute --profile orchestration \
-            --profile serving --profile bot --profile test config --quiet
+            --profile serving --profile bot --profile web --profile test config --quiet
+      - name: Build trang web và nạp thử ứng dụng
+        run: |
+          docker build --quiet --file web/Dockerfile --tag vietjob/web:ci .
+          docker run --rm vietjob/web:ci python -c "import web.app"
 
   dag:
     name: DAG Airflow

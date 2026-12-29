@@ -7,6 +7,7 @@
 #                  -> docker compose --profile compute --profile orchestration up -d
 #   serving        superset                                   -> docker compose --profile serving up -d
 #   bot            discord bot (cần profile compute cho Trino) -> docker compose --profile compute --profile bot up -d
+#   web            trang web chỉ đọc                          -> docker compose --profile web up -d
 
 name: vietjob
 
@@ -329,6 +330,30 @@ services:
       TRINO_PORT: "8080"
     mem_limit: 256m
     restart: unless-stopped   # tự bật lại khi Docker khởi động lại
+
+  web:
+    # Trang web chỉ đọc, chỉ cần Postgres: xem được cả khi Spark, Trino và Airflow đang tắt
+    profiles: ["web"]
+    build:
+      context: .   # dùng chung phần hiểu từ khóa trong bot/
+      dockerfile: web/Dockerfile
+    image: vietjob/web:1.0
+    environment:
+      SERVING_DB_HOST: postgres
+      SERVING_DB_PASSWORD: ${SERVING_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:${WEB_HOST_PORT:-8090}:8090"   # chỉ mở trên máy này, không mở ra mạng nội bộ
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://localhost:8090/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    depends_on:
+      postgres:
+        condition: service_healthy
+    mem_limit: 256m
+    restart: unless-stopped
 
 volumes:
   minio-data:

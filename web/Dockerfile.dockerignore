@@ -1,0 +1,5 @@
+# Chỉ gửi đúng những gì cần cho Docker: không đưa .env, backup/ hay .venv/ vào image
+*
+!bot/*.py
+!web
+**/__pycache__
