@@ -12,6 +12,8 @@ from pyspark.sql import Column, DataFrame
 from pyspark.sql import functions as F
 from pyspark.sql import types as T
 
+from spark_jobs.silver.parsers.salary_text import salary_bounds
+
 RAW_SCHEMA = T.StructType(
     [
         T.StructField("job_id", T.StringType()),
@@ -28,24 +30,6 @@ RAW_SCHEMA = T.StructType(
 )
 
 ENTRY_LEVEL_TAG = "Mới tốt nghiệp / Thực tập"
-
-
-def salary_bounds(text: Column) -> tuple[Column, Column, Column, Column]:
-    """-> (có công khai lương, min, max, đơn vị tiền). Số tiền trả về theo đơn vị gốc (VND hoặc USD)."""
-    visible = F.coalesce(text.rlike(r"\d"), F.lit(False))
-    currency = F.when(text.rlike("USD"), "USD").when(visible, "VND")
-    multiplier = F.when(text.rlike("(?i)triệu"), F.lit(1_000_000.0)).otherwise(F.lit(1.0))
-    # Bỏ dấu chấm phân cách hàng nghìn ("1.550" -> "1550"), dấu phẩy thập phân -> dấu chấm
-    numbers = F.regexp_extract_all(F.regexp_replace(text, r"\.", ""), F.lit(r"(\d+(?:,\d+)?)"), F.lit(1))
-
-    def nth(i: int) -> Column:
-        return F.regexp_replace(F.element_at(numbers, i), ",", ".").cast("double") * multiplier
-
-    up_to = text.rlike("(?i)lên đến|tới|up to")
-    at_least = text.rlike("(?i)trên|từ|from")
-    low = F.when(visible & ~up_to, nth(1))
-    high = F.when(visible & up_to, nth(1)).when(visible & ~at_least, nth(2))
-    return visible, low, high, currency
 
 
 def date_after(label: str, text: Column) -> Column:

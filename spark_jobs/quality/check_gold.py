@@ -20,6 +20,7 @@ from pyspark.sql import functions as F
 
 from spark_jobs.common import reference as ref
 from spark_jobs.common.spark import get_spark, parse_args
+from spark_jobs.gold.build_star_schema import in_vietnam
 
 ERROR, WARN = "ERROR", "WARN"
 RESULTS_TABLE = "quality.check_results"
@@ -149,7 +150,7 @@ def main() -> None:
     args = parse_args("Kiểm tra chất lượng Gold trước khi publish", with_source=False)
     spark = get_spark("quality-gold")
     tables = {name: spark.table(f"gold.{name}").cache() for name in GOLD_TABLES}
-    tables["silver"] = spark.table("silver.job_postings").select("job_key").cache()
+    tables["silver"] = in_vietnam(spark.table("silver.job_postings")).select("job_key").cache()
 
     results = run_checks(tables, args.date)
     save_results(spark, results, args.date)

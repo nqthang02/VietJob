@@ -82,3 +82,12 @@ def careerviet(job_id: str, **changes) -> dict:
         "time_items": ["Hạn nộp : 15-01-2027", "Cập nhật : 20-12-2026"], "tags": ["CNTT - Phần mềm"],
         "crawled_at": "2026-12-26T01:00:00+00:00", **changes,
     }
+
+
+def careerlink(job_id: str, **changes) -> dict:
+    return {
+        "job_id": job_id, "url": f"https://www.careerlink.vn/tim-viec-lam/x/{job_id}", "title": "Data Engineer",
+        "company_name": "ACME", "company_url": "https://www.careerlink.vn/viec-lam-cua/acme/44297", "salary_text": "Cạnh tranh",
+        "locations": ["Hà Nội"], "experience_text": "2 - 5 năm kinh nghiệm", "level_text": "Nhân viên",
+        "updated_at": "2026-12-25T17:49:09.000Z", "crawled_at": "2026-12-26T01:00:00+00:00", **changes,
+    }

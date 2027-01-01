@@ -5,6 +5,7 @@ Khi trang nguồn đổi giao diện, cập nhật mẫu ở đây cho khớp r�
 
 from bs4 import BeautifulSoup
 
+from crawlers.careerlink import CareerLinkCrawler, parse_row
 from crawlers.careerviet import page_url, parse_item, total_jobs
 from crawlers.itviec import parse_card, total_pages
 from crawlers.validation import validate_records
@@ -109,3 +110,45 @@ def test_layout_change_goes_to_quarantine():
     result = validate_records("itviec", [record])
     assert len(result.invalid) == 1
     assert any(e.startswith("title") or e.startswith("url") for e in result.invalid[0]["errors"])
+
+
+def careerlink_row(job_id, title, salary='<li class="JobIndex-module__X1__salary">10 - 30 triệu</li>'):
+    return f"""
+<div class="JobIndex-module__X1__row"><div class="JobIndex-module__X1__details">
+  <a class="JobIndex-module__X1__jobLink" data-split-view-job="{job_id}" href="/tim-viec-lam/viec/{job_id}" title="{title}">
+    <h2><span class="JobIndex-module__X1__tag">Mới</span><span>{title}</span></h2></a>
+  <a class="JobIndex-module__X1__company" href="/viec-lam-cua/acme/44297">Công Ty ACME</a>
+  <ul class="JobIndex-module__X1__chips">{salary}
+    <li class="JobIndex-module__X1__locationChip"><i data-icon="pin"></i><span>Tân Mỹ, </span><a href="/hcm">Hồ Chí Minh</a></li>
+    <li><i data-icon="timer"></i>2 - 5 năm kinh nghiệm</li><li><i data-icon="briefcase"></i>Toàn thời gian</li>
+    <li><i data-icon="layers"></i>Kỹ thuật viên / Kỹ sư</li></ul>
+  <time datetime="2026-12-31T17:49:09.000Z">9 giờ trước</time>
+</div></div>"""
+
+
+def test_careerlink_row():
+    link = BeautifulSoup(careerlink_row("3717769", "Data Engineer"), "lxml").select_one("a[data-split-view-job]")
+    record = parse_row(link)
+    assert record == {
+        "job_id": "3717769", "url": "https://www.careerlink.vn/tim-viec-lam/viec/3717769", "title": "Data Engineer",
+        "company_name": "Công Ty ACME", "company_url": "https://www.careerlink.vn/viec-lam-cua/acme/44297",
+        "salary_text": "10 - 30 triệu", "locations": ["Hồ Chí Minh"], "experience_text": "2 - 5 năm kinh nghiệm",
+        "level_text": "Kỹ thuật viên / Kỹ sư", "updated_at": "2026-12-31T17:49:09.000Z",
+    }
+    assert len(validate_records("careerlink", [with_crawl_meta(record)]).valid) == 1
+    # Mức "Thương lượng" nằm trong class khác
+    hidden = careerlink_row("1", "Tester", '<li class="JobIndex-module__X1__salaryNegotiable">Thương lượng</li>')
+    assert parse_row(BeautifulSoup(hidden, "lxml").select_one("a"))["salary_text"] == "Thương lượng"
+
+
+def test_careerlink_keeps_it_jobs_and_stops_at_the_end(monkeypatch):
+    pages = {1: careerlink_row("1", "Data Engineer") + careerlink_row("2", "Nhân Viên Kinh Doanh Phần Mềm"),
+             2: careerlink_row("1", "Data Engineer") + careerlink_row("3", "Tester"), 3: "<p>Không có tin</p>"}
+    asked = []
+
+    def soup(self, url, params=None):
+        asked.append((params or {}).get("page", 1))
+        return BeautifulSoup(pages[asked[-1]], "lxml")
+
+    monkeypatch.setattr(CareerLinkCrawler, "soup", soup)
+    assert [r["job_id"] for r in CareerLinkCrawler(delay_seconds=0).fetch()] == ["1", "3"] and asked == [1, 2, 3]

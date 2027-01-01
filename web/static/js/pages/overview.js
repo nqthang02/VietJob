@@ -67,7 +67,7 @@ function sections(d) {
       data: { columns: ["Vị trí", "Số việc"], rows: d.roles.map((r) => [r.name, r.jobs]) },
     }),
     panel({
-      title: "Kỹ năng được nhắc nhiều nhất", note: `Từ VietnamWorks và ITviec, vì CareerViet không ghi kỹ năng.${toJobs}`,
+      title: "Kỹ năng được nhắc nhiều nhất", note: `Từ VietnamWorks và ITviec, vì CareerViet và CareerLink không ghi kỹ năng.${toJobs}`,
       chart: bars(d.skills.map((s) => ({
         name: s.name, value: s.jobs, href: jobsHref({ "ky-nang": s.name }),
         tip: s.median_salary ? `${s.name}: ${count(s.jobs)} tin\nLương trung vị ${million(s.median_salary)} triệu (${s.samples} tin có lương)` : `${s.name}: ${count(s.jobs)} tin`,
@@ -77,13 +77,13 @@ function sections(d) {
     }),
     panel({
       title: "Lương theo cấp bậc", wide: true,
-      note: "Triệu đồng mỗi tháng. Phần lớn là tin từ VietnamWorks, vì hai nguồn còn lại hiếm khi ghi cấp bậc.",
+      note: "Triệu đồng mỗi tháng. Tính từ tin của VietnamWorks và CareerLink, vì hai nguồn còn lại hiếm khi ghi cấp bậc.",
       chart: salaryRuler(d.levels.map((v) => ({ ...v, name: LEVELS[v.name] ?? v.name, note: `${count(v.jobs)} tin` }))),
       data: { columns: ["Cấp bậc", "Số tin", "Tin có lương", "25% thấp nhất dưới", "Trung vị", "25% cao nhất trên"],
         rows: d.levels.map((v) => [LEVELS[v.name] ?? v.name, v.jobs, v.samples, ...[v.p25, v.median, v.p75].map((x) => x && x / 1e6)]) },
     }),
     panel({
-      title: "Tin đăng theo ngày", note: "14 ngày gần nhất, tính theo ngày nhà tuyển dụng đăng.",
+      title: "Tin đăng theo ngày", note: "14 ngày gần nhất, tính theo ngày nhà tuyển dụng đăng. CareerLink chỉ có từ 01/01/2027.",
       chart: dailyColumns(d.daily, d.sources),
       data: { columns: ["Ngày", ...d.sources.map((s) => s.name)], rows: d.daily.map((x) => [dayMonth(x.date), ...d.sources.map((s) => x.counts[s.id] ?? 0)]) },
     }),

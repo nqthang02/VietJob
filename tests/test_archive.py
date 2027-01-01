@@ -123,7 +123,7 @@ def test_one_failing_source_does_not_lose_the_others(tmp_path, monkeypatch):
 
 
 def test_sources_that_refuse_github_are_left_out():
-    assert archive.default_sources() == ["vietnamworks", "careerviet"]
+    assert archive.default_sources() == ["vietnamworks", "careerviet", "careerlink"]
 
 
 def test_release_months_follow_calendar():

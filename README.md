@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/nqthang02/VietJob/actions/workflows/ci.yml/badge.svg)](https://github.com/nqthang02/VietJob/actions/workflows/ci.yml)
 
-Pipeline tự động: mỗi sáng thu thập tin tuyển dụng IT từ VietnamWorks, ITviec và CareerViet, xử lý qua kiến trúc Medallion trên lakehouse (Spark + Apache Iceberg), rồi phục vụ một trang web gồm số liệu thị trường, phân tích theo vị trí và tìm việc, cùng dashboard Superset và Discord bot.
+Pipeline tự động: mỗi sáng thu thập tin tuyển dụng IT tại Việt Nam từ VietnamWorks, ITviec, CareerViet và CareerLink, xử lý qua kiến trúc Medallion trên lakehouse (Spark + Apache Iceberg), rồi phục vụ một trang web gồm số liệu thị trường, phân tích theo vị trí và tìm việc, cùng dashboard Superset và Discord bot.
 
 **Xem thử: https://nqthang02.github.io/VietJob/** (bản công khai, chỉ gồm số liệu tổng hợp)
 
@@ -13,7 +13,8 @@ Pipeline tự động: mỗi sáng thu thập tin tuyển dụng IT từ Vietnam
 ```
 VietnamWorks (API) ┐
 ITviec (HTML)      ├─► Crawler (Python) ─► JSON Schema ─┬─► MinIO landing/      (hợp lệ)
-CareerViet (HTML)  ┘   [Airflow 07:00]                  └─► MinIO quarantine/   (lỗi + lý do)
+CareerViet (HTML)  │   [Airflow 07:00]                  └─► MinIO quarantine/   (lỗi + lý do)
+CareerLink (HTML)  ┘
                                                                │
                          ┌───────────── Spark + Apache Iceberg (Hive Metastore) ─────────────┐
                          │  Bronze ──────────► Silver ──────────► Gold                       │
@@ -53,7 +54,7 @@ CareerViet (HTML)  ┘   [Airflow 07:00]                  └─► MinIO quaran
   - Theo dõi `first_seen` / `last_seen` để biết tin nào còn đang tuyển.
 - **Nhiều nguồn, một mô hình chung.** Mỗi nguồn có crawler, JSON Schema và parser riêng, nhưng cùng đổ về một bảng Silver và một star schema. Công ty và tin đăng trùng giữa các nguồn được nhận diện sau khi chuẩn hóa tên.
 - **Một nguồn lỗi không làm hỏng cả pipeline.** Các nguồn khác vẫn được cập nhật, nhưng lần chạy vẫn báo lỗi để không bị bỏ sót. Pool Airflow giới hạn mỗi lúc chỉ một job Spark, vừa với RAM máy local.
-- **Crawl có trách nhiệm.** Tuân thủ robots.txt, có giới hạn tốc độ, chỉ đọc trang danh sách (khoảng 60 request/ngày cho cả 3 nguồn). Không thu thập TopCV vì trang dùng Cloudflare chặn bot.
+- **Crawl có trách nhiệm.** Tuân thủ robots.txt, có giới hạn tốc độ, chỉ đọc trang danh sách (khoảng 70 request/ngày cho cả 4 nguồn). Không thu thập TopCV vì trang dùng Cloudflare chặn bot.
 - **Cổng chất lượng dữ liệu.** 27 kiểm tra chạy trước khi publish. Có lỗi thì dashboard giữ bản đúng gần nhất, và lý do được gửi về Discord.
 - **Máy tắt vẫn có dữ liệu.** GitHub Actions crawl hộ VietnamWorks và CareerViet mỗi sáng, lưu bản mã hóa; pipeline tự nạp bù các ngày thiếu. ITviec từ chối máy chủ GitHub nên chỉ crawl khi máy bật.
 - **Sao lưu đã được khôi phục thử.** Mỗi tuần sao lưu, tự đọc lại để kiểm tra, rồi mới dọn snapshot Iceberg cũ. Đã khôi phục vào một hệ thống trống và đối chiếu giống hệt bản gốc.
@@ -102,6 +103,7 @@ docs/          hướng dẫn và mô hình dữ liệu
 
 - [x] MVP: VietnamWorks → lakehouse → dashboard, chạy tự động hằng ngày
 - [x] Thêm nguồn ITviec, CareerViet (TopCV: không thu thập vì Cloudflare chặn bot)
+- [x] Thêm nguồn CareerLink, chỉ giữ việc làm tại Việt Nam
 - [x] Discord bot tra cứu tin tuyển dụng (truy vấn qua Trino)
 - [x] Test cho Spark, cổng chất lượng dữ liệu, CI, báo lỗi qua Discord
 - [x] Crawl hằng ngày trên GitHub Actions, tự bù những ngày máy local tắt

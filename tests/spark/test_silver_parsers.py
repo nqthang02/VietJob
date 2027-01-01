@@ -3,7 +3,7 @@
 from datetime import date, datetime
 
 from spark_jobs.silver.parsers import COMMON_COLUMNS, PARSERS
-from tests.spark.conftest import careerviet, itviec, vietnamworks
+from tests.spark.conftest import careerlink, careerviet, itviec, vietnamworks
 
 
 def test_every_parser_returns_the_same_columns_and_types(spark):
@@ -71,3 +71,12 @@ def test_duplicate_in_one_batch_keeps_latest_version(by_id):
         vietnamworks(1, jobTitle="mới", lastUpdatedOn="2026-12-25T00:00:00+07:00"),
     ])
     assert len(rows) == 1 and rows["1"]["title"] == "mới"
+
+
+def test_careerlink_fields(by_id):
+    rows = by_id("careerlink", [
+        careerlink("1"), careerlink("2", level_text="Trưởng nhóm / Giám sát", experience_text=None, locations=["Nhật Bản"]),
+    ])
+    assert rows["1"]["years_experience"] == 2 and rows["1"]["job_level"] == "Experienced"
+    assert rows["1"]["company_source_id"] == "44297" and rows["1"]["posted_at"] is not None and rows["1"]["expires_at"] is None
+    assert rows["2"]["years_experience"] is None and rows["2"]["job_level"] == "Manager" and rows["2"]["cities"] == ["Nước ngoài"]

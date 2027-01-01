@@ -17,7 +17,7 @@ Chạy: spark-submit spark_jobs/gold/build_star_schema.py --date 2026-11-30
 from pyspark.sql import Column, DataFrame, Window
 from pyspark.sql import functions as F
 
-from spark_jobs.common.reference import COMPANY_ALIASES
+from spark_jobs.common.reference import ABROAD, COMPANY_ALIASES
 from spark_jobs.common.spark import get_spark, parse_args
 
 SILVER_TABLE = "silver.job_postings"
@@ -93,6 +93,15 @@ def build_dim_date(silver: DataFrame) -> DataFrame:
     )
 
 
+def in_vietnam(silver: DataFrame) -> DataFrame:
+    """Bỏ tin chỉ làm ở nước ngoài. Tin không ghi nơi làm, hoặc có ít nhất một nơi ở Việt Nam, vẫn được giữ.
+
+    Lọc ở Gold chứ không ở crawler hay Silver: dữ liệu gốc còn nguyên, đổi ý thì chỉ cần dựng lại Gold.
+    """
+    abroad = (F.size("cities") > 0) & F.forall("cities", lambda city: city == ABROAD)
+    return silver.filter(~F.coalesce(abroad, F.lit(False)))
+
+
 def build_dim_company(silver: DataFrame) -> DataFrame:
     # Gộp công ty theo tên chuẩn hóa -> cùng công ty trên nhiều nguồn là một dòng
     named = silver.filter(F.col("company_name").isNotNull())
@@ -152,7 +161,10 @@ def build_fact(silver: DataFrame, as_of) -> DataFrame:
         "job_function",
         "job_level",
         "years_experience",
-        date_key(F.col("posted_at")).alias("posted_date_key"),
+        # Nhiều trang chỉ cho ngày "cập nhật", làm mới tin là ngày nhảy lên. Đã thấy tin từ hôm nào
+        # thì tin không thể được đăng sau hôm đó.
+        F.when(F.col("posted_at").isNotNull(), date_key(F.least(F.to_date("posted_at"), F.col("first_seen_date"))))
+        .alias("posted_date_key"),
         date_key(F.col("expires_at")).alias("expires_date_key"),
         date_key(F.col("first_seen_date")).alias("first_seen_date_key"),
         date_key(F.col("last_seen_date")).alias("last_seen_date_key"),
@@ -172,7 +184,7 @@ def main() -> None:
     spark = get_spark("gold-star-schema")
     spark.sql("CREATE NAMESPACE IF NOT EXISTS gold")
 
-    silver = spark.table(SILVER_TABLE).cache()
+    silver = in_vietnam(spark.table(SILVER_TABLE)).cache()
     if silver.isEmpty():
         raise SystemExit("silver.job_postings trống — chạy silver trước")
 

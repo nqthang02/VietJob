@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "vietjob/careerlink.schema.json",
+  "title": "CareerLink job row (raw)",
+  "description": "Bản ghi thô trích từ trang danh sách ngành CNTT của CareerLink. Thiếu trường bắt buộc nghĩa là selector HTML không còn khớp (trang đổi giao diện) -> quarantine.",
+  "type": "object",
+  "required": [
+    "job_id",
+    "url",
+    "title",
+    "company_name",
+    "company_url",
+    "salary_text",
+    "locations",
+    "experience_text",
+    "level_text",
+    "updated_at",
+    "crawled_at"
+  ],
+  "properties": {
+    "job_id": {
+      "type": "string",
+      "pattern": "^\\d+$"
+    },
+    "url": {
+      "type": "string",
+      "pattern": "^https://www\\.careerlink\\.vn/"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "company_name": {
+      "type": ["string", "null"]
+    },
+    "company_url": {
+      "type": ["string", "null"]
+    },
+    "salary_text": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Ví dụ 'Thương lượng', 'Cạnh tranh', '10 - 30 triệu', '20 triệu'"
+    },
+    "locations": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "experience_text": {
+      "type": ["string", "null"],
+      "description": "Ví dụ '2 - 5 năm kinh nghiệm'"
+    },
+    "level_text": {
+      "type": ["string", "null"],
+      "description": "Ví dụ 'Nhân viên', 'Trưởng nhóm / Giám sát'"
+    },
+    "updated_at": {
+      "type": ["string", "null"],
+      "description": "ISO 8601, giờ UTC"
+    },
+    "page": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "crawled_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}"
+    }
+  }
+}

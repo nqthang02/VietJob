@@ -77,7 +77,7 @@ MARTS = {
         WHERE f.is_active AND f.job_level IS NOT NULL
         GROUP BY f.job_level
     """,
-    # Chỉ gồm nguồn có thông tin nhóm nghề (CareerViet không có -> bỏ qua, không gom vào "Khác"
+    # Chỉ gồm nguồn có thông tin nhóm nghề (CareerViet, CareerLink không có -> bỏ qua, không gom vào "Khác"
     # vì sẽ tạo một nhóm lớn giả tạo)
     "mart_job_function": """
         SELECT

@@ -66,6 +66,7 @@ a.bar-row:hover .bar-name { color: var(--accent-ink); text-decoration: underline
 .source-vietnamworks { background: var(--source-vietnamworks); }
 .source-careerviet { background: var(--source-careerviet); }
 .source-itviec { background: var(--source-itviec); }
+.source-careerlink { background: var(--source-careerlink); }
 
 .tooltip { position: fixed; z-index: 30; pointer-events: none; background: var(--ink); color: var(--page); border-radius: 7px; padding: .5rem .7rem; font-size: var(--text-s); line-height: 1.45; max-width: 17rem; box-shadow: var(--shadow); white-space: pre-line; }
 

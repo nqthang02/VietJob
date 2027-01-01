@@ -149,3 +149,18 @@ def test_mart_numbers(mart):
 
 def test_every_mart_query_runs(mart):
     assert all(mart(name) for name in marts.MARTS)
+
+
+def test_only_jobs_in_vietnam(silver):
+    kept = gold.in_vietnam(silver(
+        job("ha-noi"), job("nhat", cities=["Nước ngoài"]), job("ca-hai", cities=["Nước ngoài", "Đà Nẵng"]),
+        job("khong-ghi", cities=[]), job("null", cities=None),
+    )).collect()
+    assert {r["job_key"] for r in kept} == {"ha-noi", "ca-hai", "khong-ghi", "null"}
+
+
+def test_refreshed_posting_keeps_its_earliest_date(silver):
+    rows = {r["job_key"]: r["posted_date_key"] for r in gold.build_fact(silver(
+        job("lam-moi", posted_at=datetime(2026, 12, 26, 8)), job("cu", posted_at=datetime(2026, 12, 10)), job("khong", posted_at=None),
+    ), AS_OF).collect()}
+    assert rows == {"lam-moi": 20261220, "cu": 20261210, "khong": None}

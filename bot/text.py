@@ -6,7 +6,8 @@ import re
 import unicodedata
 from datetime import date, datetime, timedelta, timezone
 
-SOURCE_LABELS = {"vietnamworks": "VietnamWorks", "itviec": "ITviec", "careerviet": "CareerViet"}
+SOURCE_LABELS = {"vietnamworks": "VietnamWorks", "itviec": "ITviec", "careerviet": "CareerViet",
+                 "careerlink": "CareerLink"}
 
 # Viết tắt người dùng hay gõ -> dạng không dấu để so khớp với tên tỉnh/thành
 CITY_SHORTCUTS = {

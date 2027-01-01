@@ -26,6 +26,15 @@ JOB_LEVEL_MAP = {
     "director and above": "Director",
     # CareerViet (chỉ suy ra được từ tag)
     "mới tốt nghiệp / thực tập": "Fresher",
+    # CareerLink
+    "sinh viên / thực tập sinh": "Intern",
+    "mới đi làm": "Fresher",
+    "nhân viên": "Experienced",
+    "kỹ thuật viên / kỹ sư": "Experienced",
+    "trưởng nhóm / giám sát": "Manager",
+    "quản lý / trưởng phòng": "Manager",
+    "giám đốc": "Director",
+    "tổng giám đốc điều hành": "Director",
 }
 
 # Một công ty có nhiều tên gọi mà bước bỏ từ chung không gộp được (tên đầy đủ / tên thương hiệu).
@@ -43,6 +52,9 @@ COMPANY_ALIASES = {
     "ngân hàng tmcp lộc phát lpbank": "lpbank",
 }
 
+# Chỉ phân tích việc ở Việt Nam: tin mà MỌI nơi làm đều là giá trị này bị loại khi dựng Gold
+ABROAD = "Nước ngoài"
+
 CITY_ALIASES = {
     "hồ chí minh": "Hồ Chí Minh",
     "ho chi minh": "Hồ Chí Minh",
@@ -57,12 +69,40 @@ CITY_ALIASES = {
     "da nang": "Đà Nẵng",
     "thừa thiên huế": "Huế",
     "huế": "Huế",
+    "thừa thiên- huế": "Huế",
+    "can tho": "Cần Thơ",
+    "hai phong": "Hải Phòng",
+    "ninh binh": "Ninh Bình",
+    "dak lak": "Đắk Lắk",
     "khác": "Khác",
     "other": "Khác",
     "others": "Khác",
-    "quốc tế": "Nước ngoài",
-    "international": "Nước ngoài",
-    "overseas": "Nước ngoài",
+    "quốc tế": ABROAD,
+    "international": ABROAD,
+    "overseas": ABROAD,
+    "nhật bản": ABROAD,
+    "japan": ABROAD,
+    "tokyo": ABROAD,
+    "osaka": ABROAD,
+    "hàn quốc": ABROAD,
+    "korea": ABROAD,
+    "seoul": ABROAD,
+    "singapore": ABROAD,
+    "thái lan": ABROAD,
+    "malaysia": ABROAD,
+    "đài loan": ABROAD,
+    "taiwan": ABROAD,
+    "trung quốc": ABROAD,
+    "china": ABROAD,
+    "lào": ABROAD,
+    "campuchia": ABROAD,
+    "philippines": ABROAD,
+    "úc": ABROAD,
+    "australia": ABROAD,
+    "đức": ABROAD,
+    "germany": ABROAD,
+    "mỹ": ABROAD,
+    "usa": ABROAD,
 }
 
 # Gộp biến thể viết hoa/thường và tương đương Việt-Anh về một tên chuẩn.

@@ -3,13 +3,15 @@
 import pytest
 from bs4 import BeautifulSoup
 
-from crawlers.careerviet import CareerVietCrawler, is_it_title, keyword_url
+from crawlers.careerviet import CareerVietCrawler, keyword_url
+from crawlers.it_titles import is_it_title
 
 
 @pytest.mark.parametrize("title", [
     "Data Engineer, Expert", "Data Engineer - SBSI - 3I159", "Chuyên viên cao cấp Phân tích dữ liệu", "Kỹ sư AI",
     "IT - Middle/Senior Business Analyst (Open Banking)", "Junior CloudOps / SysOps Engineer Linux", "Senior Backend Developer",
     "Nhân viên IT", "Chuyên viên An toàn thông tin", "Lập trình viên PHP", ".NET Developer", "Tester (Manual)", "IT Helpdesk",
+    "Kỹ Sư Cầu Nối (BrSE) (Tiếng Nhật)", "Nhân Viên Công Nghệ Thông Tin", "TRƯỞNG PHÒNG CNTT", "Thực Tập Sinh IT Vận Hành", "Chuyên Viên UX/UI",
 ])
 def test_it_jobs_are_kept(title):
     assert is_it_title(title)
@@ -19,6 +21,7 @@ def test_it_jobs_are_kept(title):
     "Kỹ sư lập trình PLC", "Nhân Viên Lập Trình Máy Phay CNC", "Quality Control Staff (Automotive Engineer)", "Nhân viên QA/QC",
     "Finance Business Analyst Manager", "Product Developer (Nội thất)", "Learning And Development Staff", "Mechanical Engineer Fresher",
     "Quality System Engineer (QMS)", "Nhân viên kinh doanh phần mềm", "SALES ADMIN SUPERVISOR", "Business Development Manager", "", None,
+    "Chuyên Viên Tư Vấn Phần Mềm Mảng Dịch Vụ Ăn Uống", "Chuyên Viên Sales IT – Kinh Doanh Phần Mềm", "HỌA VIÊN CƠ KHÍ", "Giáo Viên Công Nghệ",
 ])
 def test_other_jobs_are_left_out(title):
     assert not is_it_title(title)

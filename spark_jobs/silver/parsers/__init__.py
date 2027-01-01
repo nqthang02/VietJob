@@ -9,12 +9,13 @@ Cột đầu ra bắt buộc của mọi parser (xem COMMON_COLUMNS):
 Nguồn không có thông tin nào đó thì trả về NULL đúng kiểu dữ liệu.
 """
 
-from spark_jobs.silver.parsers import careerviet, itviec, vietnamworks
+from spark_jobs.silver.parsers import careerlink, careerviet, itviec, vietnamworks
 
 PARSERS = {
     "vietnamworks": vietnamworks.parse,
     "itviec": itviec.parse,
     "careerviet": careerviet.parse,
+    "careerlink": careerlink.parse,
 }
 
 COMMON_COLUMNS = [

@@ -9,6 +9,7 @@ flowchart LR
     vnw["VietnamWorks<br/>API JSON"]
     itv["ITviec<br/>HTML"]
     cv["CareerViet<br/>HTML"]
+    cl["CareerLink<br/>HTML"]
     crawl["Crawler Python<br/>kiểm tra JSON Schema"]
 
     subgraph MINIO["MinIO — object storage"]
@@ -33,7 +34,7 @@ flowchart LR
     superset["Apache Superset<br/>dashboard"]
     bot["Discord bot<br/>/jobs /skill /stats"]
 
-    vnw & itv & cv --> crawl
+    vnw & itv & cv & cl --> crawl
     crawl -- "hợp lệ" --> landing
     crawl -- "sai schema" --> quarantine
     landing -- "Spark: ingest" --> bronze
@@ -103,7 +104,7 @@ Mỗi tin một dòng, mang trạng thái mới nhất (SCD type 1). Parser riê
 | | | sửa lỗi nhập liệu: USD ≥ 100.000 thực chất là VND chọn nhầm đơn vị; VND < 1.000 là ghi theo đơn vị triệu |
 | | | ngoài khoảng 1 triệu–1 tỷ/tháng, hoặc min > max → NULL |
 | Kỹ năng | skills | trim, tra bảng `SKILL_ALIASES` (gộp hoa/thường, gộp Việt–Anh: "Phân tích dữ liệu" = "Data Analysis"), bỏ trùng |
-| Địa điểm | cities | tra bảng `CITY_ALIASES` |
+| Địa điểm | cities | tra bảng `CITY_ALIASES`; nơi làm việc ngoài Việt Nam gộp thành "Nước ngoài" |
 | Cấp bậc | job_level | Intern / Fresher / Experienced / Manager / Director |
 | Kinh nghiệm | years_experience | `-1` (không yêu cầu) → NULL |
 | Văn bản | description, requirements | bỏ thẻ HTML, giải mã entity |
@@ -130,14 +131,14 @@ erDiagram
     fact_job_posting {
         string  job_key              PK "md5 của source và source_job_id"
         string  canonical_job_key       "cùng công ty + cùng tiêu đề = cùng một tin trên nhiều trang"
-        string  source                  "vietnamworks, itviec, careerviet"
+        string  source                  "vietnamworks, itviec, careerviet, careerlink"
         string  source_job_id           "mã tin phía nguồn (degenerate dimension)"
         string  title
         string  company_key          FK "NULL nếu tin ẩn danh"
         string  job_function            "nhóm nghề chính"
         string  job_level               "Intern, Fresher, Experienced, Manager, Director"
         int     years_experience        "NULL = không yêu cầu"
-        int     posted_date_key      FK "ngày đăng"
+        int     posted_date_key      FK "ngày đăng, không muộn hơn lần đầu thấy"
         int     expires_date_key     FK "ngày hết hạn"
         int     first_seen_date_key  FK "lần đầu thấy khi crawl"
         int     last_seen_date_key   FK "lần gần nhất thấy khi crawl"
@@ -263,15 +264,24 @@ Rollback thủ công: tạo lại các view `analytics.*` trỏ về slot cũ (d
 | VietnamWorks | API JSON mà website gọi, lọc ngành CNTT | lương, kỹ năng, cấp bậc, kinh nghiệm, hạn nộp, nhóm nghề | |
 | ITviec | HTML trang danh sách `/it-jobs` | kỹ năng, nhóm nghề, hình thức làm việc | lương (ẩn sau đăng nhập), cấp bậc, hạn nộp |
 | CareerViet | HTML trang danh sách ngành CNTT - Phần mềm, cộng 10 từ khóa để lấy tin IT nằm ở ngành khác (chỉ nhận tiêu đề đúng nghề IT). Không dùng `/api/*` vì robots.txt cấm | lương (khoảng 1/3 số tin), hạn nộp | kỹ năng, nhóm nghề; cấp bậc chỉ có với tag "Mới tốt nghiệp / Thực tập" |
+| CareerLink | HTML trang danh sách ngành CNTT - Phần mềm, chỉ nhận tiêu đề đúng nghề IT | lương (khi nhà tuyển dụng công khai), cấp bậc | kỹ năng, nhóm nghề, hạn nộp |
 | TopCV | **không thu thập** | | Trang dùng Cloudflare chặn bot; lách cơ chế này là vi phạm điều khoản nên không làm |
 
-Chỉ đọc trang danh sách, không mở trang chi tiết từng tin: tổng cộng khoảng 60 request mỗi ngày cho cả 3 nguồn.
+Chỉ đọc trang danh sách, không mở trang chi tiết từng tin: tổng cộng khoảng 70 request mỗi ngày cho cả 4 nguồn.
+
+**Chỉ giữ việc làm tại Việt Nam.** Tin có mọi địa điểm đều ở nước ngoài vẫn lưu ở Bronze và Silver nhưng không vào Gold
+(`in_vietnam` trong `build_star_schema.py`). Tin có cả địa điểm trong nước và nước ngoài thì vẫn giữ.
+
+**Các trang đã khảo sát ngày 01/01/2027 nhưng không thêm:** JobsGO và Vieclam24h chặn bot (403); Glints và 123job cấm
+trong robots.txt; TopDev đã đóng; Devwork khoảng 120 tin nhưng lẫn nhiều tin thử nghiệm và tin ở Hàn Quốc, Nhật Bản;
+JobOKO là trang tổng hợp lại, nhiều tin không thuộc IT; ITNavi quá ít tin.
 
 ## Hạn chế đã biết
 
 - **Lương:** khoảng 79% tin VietnamWorks để "Thương lượng", ITviec ẩn hoàn toàn, nên các thống kê lương chỉ dựa trên một phần nhỏ số tin.
-- **Thông tin không đồng đều giữa các nguồn:** thống kê kỹ năng không gồm CareerViet, thống kê nhóm nghề không gồm CareerViet, và tên nhóm nghề của VietnamWorks và ITviec theo hai hệ phân loại khác nhau.
+- **Thông tin không đồng đều giữa các nguồn:** thống kê kỹ năng và nhóm nghề không gồm CareerViet và CareerLink, và tên nhóm nghề của VietnamWorks và ITviec theo hai hệ phân loại khác nhau.
 - **Thời gian đăng của ITviec là xấp xỉ:** trang chỉ ghi "Posted 2 days ago", được quy đổi theo thời điểm crawl.
+- **CareerLink chỉ có từ 01/01/2027:** tổng số tin tăng từ ngày đó là do thêm nguồn, không phải thị trường tăng.
 - **Gộp tin trùng giữa các nguồn chỉ bắt được tin có tiêu đề giống nhau** sau chuẩn hóa. Cùng một vị trí nhưng mỗi trang đặt tiêu đề khác nhau thì vẫn bị tính là hai tin.
 - **Tên tỉnh/thành:** dữ liệu nguồn vẫn dùng tên tỉnh trước đợt sáp nhập 2025 (ví dụ Bình Dương, Hải Dương). Chưa quy đổi sang đơn vị hành chính mới.
 - **Tên công ty:** công ty có cả tên đầy đủ và tên thương hiệu ("Ngân hàng TMCP Quân Đội" = "MB Bank") chỉ được gộp nếu có trong bảng `COMPANY_ALIASES`; hiện mới có 6 ngân hàng.

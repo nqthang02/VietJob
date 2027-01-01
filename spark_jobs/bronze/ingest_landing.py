@@ -21,6 +21,7 @@ SOURCE_ID_PATH = {
     "vietnamworks": "$.jobId",
     "itviec": "$.job_key",
     "careerviet": "$.job_id",
+    "careerlink": "$.job_id",
 }
 
 

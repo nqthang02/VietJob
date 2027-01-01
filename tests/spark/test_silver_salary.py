@@ -1,6 +1,6 @@
 """Quy đổi lương: mọi định dạng đã gặp trong dữ liệu thật -> VND/tháng."""
 
-from tests.spark.conftest import careerviet, vietnamworks
+from tests.spark.conftest import careerlink, careerviet, vietnamworks
 
 TR = 1_000_000
 RATE = 26_000
@@ -49,3 +49,15 @@ def test_careerviet_salary_text(by_id):
     actual = {texts[int(k[3:])]: (r["salary_min_vnd"], r["salary_max_vnd"]) for k, r in rows.items()}
     assert actual == CAREERVIET_CASES
     assert not rows["ABC000"]["is_salary_visible"] and rows["ABC001"]["is_salary_visible"]
+
+
+CAREERLINK_CASES = {
+    "Thương lượng": (None, None), "10 - 30 triệu": (10 * TR, 30 * TR), "20 triệu": (20 * TR, 20 * TR),
+    "Trên 60 triệu": (60 * TR, None), "1,000 USD - 2,000 USD": (1000 * RATE, 2000 * RATE), "3.8 triệu": (3.8 * TR, 3.8 * TR),
+}
+
+
+def test_careerlink_salary_text(by_id):
+    texts = list(CAREERLINK_CASES)
+    rows = by_id("careerlink", [careerlink(str(i), salary_text=t) for i, t in enumerate(texts)])
+    assert {texts[int(k)]: (r["salary_min_vnd"], r["salary_max_vnd"]) for k, r in rows.items()} == CAREERLINK_CASES
