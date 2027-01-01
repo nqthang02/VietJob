@@ -88,7 +88,7 @@ docker compose exec spark spark-submit spark_jobs/gold/build_marts.py      --dat
 docker compose exec spark spark-submit spark_jobs/serving/publish_postgres.py --date 2026-11-30
 ```
 
-Thay `vietnamworks` bằng `itviec` hoặc `careerviet` cho các nguồn khác.
+Thay `vietnamworks` bằng `itviec`, `careerviet` hoặc `careerlink` cho các nguồn khác.
 
 ## Test
 
@@ -192,11 +192,27 @@ Bot kiểm tra 5 phút một lần xem pipeline đã publish bản mới chưa, 
 lúc 7h sáng; máy bật trễ thì báo trễ, không mất tin. Không có việc mới thì bot im lặng.
 Điều kiện lưu trong Postgres `serving` (schema `bot`), nên nằm trong bản sao lưu hằng tuần.
 
-## Báo lỗi pipeline qua Discord
+## Thông báo pipeline qua Discord
 
 Tạo webhook ở một kênh riêng (Edit Channel → Integrations → Webhooks), điền `DISCORD_ALERT_WEBHOOK_URL` trong `.env`,
-rồi chạy lại `docker compose --profile compute --profile orchestration up -d`. Kênh sẽ nhận thông báo khi một task lỗi
-sau khi hết lượt thử lại, hoặc khi cả run treo quá 2 giờ. Không cần bot đang chạy.
+rồi chạy lại `docker compose --profile compute --profile orchestration up -d`. Không cần bot đang chạy.
+
+| Tin nhắn | Nghĩa là |
+|---|---|
+| ✅ Đã lấy xong dữ liệu ngày ... | web đã có số liệu mới, kèm số tin từng nguồn |
+| ⚠️ Dữ liệu ... đã lên, nhưng có bước bị lỗi | dùng được, nhưng một nguồn hoặc một bước phụ hỏng |
+| ❌ Chưa lấy được dữ liệu ... | web giữ số liệu cũ |
+| ❌ (tên task) bị lỗi | lý do cụ thể, gửi khi task đã hết lượt thử lại |
+
+Cuối mỗi tin kết thúc lượt chạy có dòng **Tắt VietJob được rồi** hoặc **Chưa nên tắt** (ví dụ đang sao lưu ngày Chủ nhật).
+
+### Chỉ bật VietJob khi cần, để dành RAM
+
+1. Mở Docker Desktop, bấm Start ở nhóm `vietjob` (nếu lần trước thoát hẳn Docker thì nhóm này tự bật).
+2. Pipeline tự chạy nếu ngày hôm đó chưa lấy. Ngày dữ liệu tính từ 7h sáng đến 7h sáng hôm sau.
+3. Khi có tin **Tắt VietJob được rồi**, bấm Stop ở nhóm `vietjob`, hoặc thoát Docker Desktop để trả lại toàn bộ RAM.
+
+Lỡ tắt giữa chừng cũng không hỏng dữ liệu: mở lại trong 24 giờ thì chạy tiếp phần còn dở.
 
 ## Sao lưu và khôi phục
 

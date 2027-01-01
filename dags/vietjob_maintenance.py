@@ -6,7 +6,7 @@
 - **backup**: Postgres + MinIO ra thư mục `BACKUP_DIR` trên máy host, đọc lại để kiểm tra, giữ 4 bản gần nhất.
 - **iceberg_maintenance**: gộp file nhỏ, bỏ snapshot quá 14 ngày, xóa file mồ côi.
 
-Dọn dẹp chỉ chạy khi sao lưu đã thành công. Lỗi được báo qua Discord.
+Dọn dẹp chỉ chạy khi sao lưu đã thành công. Xong hay lỗi đều báo qua Discord.
 """
 
 from __future__ import annotations
@@ -16,8 +16,9 @@ from datetime import timedelta
 
 import pendulum
 from airflow.sdk import DAG, task
+from run_report import maintenance_failed, maintenance_finished
 
-from alerts import run_failed, task_failed
+from alerts import task_failed
 from services import SERVICES, wait_for
 from spark_job import SparkJobOperator
 
@@ -30,9 +31,10 @@ with DAG(
     start_date=pendulum.datetime(2026, 12, 1, tz="Asia/Ho_Chi_Minh"),
     catchup=False,
     max_active_runs=1,
-    dagrun_timeout=timedelta(hours=2),
-    on_failure_callback=run_failed,
-    default_args={"owner": "vietjob", "retries": 1, "retry_delay": timedelta(minutes=5),
+    dagrun_timeout=timedelta(hours=24),   # tắt máy giữa chừng thì lần mở sau chạy tiếp
+    on_success_callback=maintenance_finished,
+    on_failure_callback=maintenance_failed,
+    default_args={"owner": "vietjob", "retries": 2, "retry_delay": timedelta(minutes=5),
                   "on_failure_callback": task_failed},
     doc_md=__doc__,
     tags=["vietjob", "ops"],

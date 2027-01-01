@@ -6,7 +6,8 @@ Mỗi sáng: crawl tin tuyển dụng IT từ nhiều nguồn -> Bronze -> Silve
 ```
              ┌► [vietnamworks: crawl ─► bronze ─► silver] ─┐
 check_spark ─┼► [itviec:       crawl ─► bronze ─► silver] ─┼─► gold ─► marts ─► quality_check ─► publish_serving ─► publish_site
-             └► [careerviet:   crawl ─► bronze ─► silver] ─┤
+             ├► [careerviet:   crawl ─► bronze ─► silver] ─┤
+             └► [careerlink:   crawl ─► bronze ─► silver] ─┤
                                                            └─► sources_ok
 ```
 
@@ -22,14 +23,15 @@ check_spark ─┼► [itviec:       crawl ─► bronze ─► silver] ─┼�
   Task **sources_ok** fail khi có nguồn lỗi -> cả run vẫn hiện màu đỏ, lỗi không bị che giấu.
 - **archive_sync -> archive_load**: bù những ngày máy tắt từ kho crawl trên GitHub (`crawlers/archive.py`).
 - **publish_site**: đưa số liệu tổng hợp lên GitHub Pages (`ops/site.py`). Bỏ qua khi chưa đặt `SITE_DEPLOY_TOKEN`.
-- **Báo lỗi**: task hết lượt thử lại hoặc run treo quá 2 giờ -> gửi vào kênh Discord riêng qua webhook
-  (`DISCORD_ALERT_WEBHOOK_URL`, xem `dags/alerts.py`).
+- **Thông báo Discord** (webhook `DISCORD_ALERT_WEBHOOK_URL`): task hết lượt thử lại thì báo lỗi (`dags/alerts.py`);
+  mỗi lượt chạy kết thúc thì báo kết quả và đã tắt máy được chưa (`dags/run_report.py`).
+- **Tắt máy giữa chừng**: mở lại trong 24 giờ thì chạy tiếp phần còn dở.
 - Mọi bước idempotent theo ngày xử lý -> có thể **Clear** để chạy lại an toàn.
 
 **Ngày xử lý** = ngày (giờ Việt Nam) của `run_after`, áp dụng cho cả run theo lịch lẫn run thủ công
 (Airflow 3 không gán `logical_date` cho run thủ công nên không dùng macro `ds`).
 Muốn xử lý lại một ngày cũ từ dữ liệu landing đã có: Trigger kèm param `process_date`
-rồi chỉ chạy các task từ bronze trở đi (crawl luôn lấy dữ liệu hiện tại).
+crawl tự dùng lại bản đã lưu của ngày đó, không lấy tin hiện tại ghi đè lên ngày cũ.
 
 Yêu cầu: container spark đang chạy (`docker compose --profile compute up -d`).
 """
@@ -43,13 +45,14 @@ import pendulum
 from airflow.providers.standard.operators.empty import EmptyOperator
 from airflow.sdk import DAG, Param, TaskGroup, task
 from airflow.sdk.exceptions import AirflowSkipException
+from run_report import daily_failed, daily_finished, data_day
 
-from alerts import run_failed, send, task_failed
+from alerts import send, task_failed
 from services import SERVICES, wait_for
 from spark_job import SparkJobOperator
 
 # Thêm nguồn: hiện thực crawler + parser Silver rồi thêm tên vào đây.
-SOURCES = ["vietnamworks", "itviec", "careerviet"]
+SOURCES = ["vietnamworks", "itviec", "careerviet", "careerlink"]
 SPARK_CONTAINER = os.environ.get("SPARK_CONTAINER", "vietjob-spark-1")
 # Pool 1 slot (tạo bởi airflow-init): Spark local mode trong container 2 GB chỉ chạy được một job mỗi lúc
 SPARK_POOL = "spark_local"
@@ -82,9 +85,11 @@ with DAG(
     start_date=pendulum.datetime(2026, 11, 1, tz=LOCAL_TZ),
     catchup=False,  # không thể crawl ngược quá khứ -> không backfill tự động
     max_active_runs=1,
-    # Run bị treo (tắt máy giữa chừng) tự dừng, không chặn các ngày sau
-    dagrun_timeout=timedelta(hours=2),
-    on_failure_callback=run_failed,
+    # Tắt máy giữa chừng rồi mở lại trong ngày: chạy tiếp phần còn dở. Quá 24 giờ thì bỏ, nhường lượt mới.
+    # Task bị treo đã có execution_timeout riêng lo.
+    dagrun_timeout=timedelta(hours=24),
+    on_success_callback=daily_finished,
+    on_failure_callback=daily_failed,
     user_defined_macros={"local_date": local_date},
     params={
         "process_date": Param(
@@ -98,8 +103,9 @@ with DAG(
     },
     default_args={
         "owner": "vietjob",
-        "retries": 1,
+        "retries": 2,   # mỗi lần tắt máy giữa chừng có thể tốn một lượt thử
         "retry_delay": timedelta(minutes=3),
+        "execution_timeout": timedelta(minutes=30),
         "on_failure_callback": task_failed,
     },
     doc_md=__doc__,
@@ -114,7 +120,15 @@ with DAG(
     @task(retries=2, retry_delay=timedelta(minutes=5), execution_timeout=timedelta(minutes=20))
     def crawl(source: str, crawl_date: str, allow_volume_drop: str) -> dict:
         # Import trong hàm: dag-processor parse DAG nhanh, không phụ thuộc thư viện crawler
-        from crawlers.pipeline import run
+        from crawlers.pipeline import landing_manifests, run
+
+        # Trang tuyển dụng chỉ có tin của lúc này. Lượt còn dở từ hôm trước mà crawl tiếp thì tin hôm nay
+        # bị ghi nhầm vào ngày cũ -> dùng lại bản đã lấy, hoặc bỏ qua để lượt hôm nay lo.
+        if crawl_date < data_day().isoformat():
+            stored = landing_manifests(source).get(crawl_date)
+            if stored is None:
+                raise AirflowSkipException(f"Đã qua ngày {crawl_date}, không crawl bù được")
+            return stored
 
         return run(source, crawl_date, allow_volume_drop=allow_volume_drop == "True")
 

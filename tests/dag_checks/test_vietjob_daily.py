@@ -1,7 +1,10 @@
 """DAG phải nạp được và giữ đúng các chốt an toàn khi có người sửa."""
 
+from datetime import timedelta
+
 import pytest
 import vietjob_daily
+import vietjob_maintenance
 from airflow.sdk.exceptions import AirflowSkipException
 
 from crawlers import CRAWLERS
@@ -53,6 +56,29 @@ def test_archive_backfill_is_optional():
 def test_every_failure_is_reported():
     assert all(t.on_failure_callback for t in TASKS.values())
     assert DAG.on_failure_callback and DAG.dagrun_timeout and DAG.max_active_runs == 1 and not DAG.catchup
+
+
+def test_every_run_ends_with_a_message():
+    assert DAG.on_success_callback and vietjob_maintenance.dag.on_success_callback and vietjob_maintenance.dag.on_failure_callback
+
+
+def test_interrupted_run_can_continue_the_same_day():
+    assert DAG.dagrun_timeout >= timedelta(hours=16)
+    assert all(t.retries >= 2 and t.execution_timeout for t in TASKS.values() if t.task_id != "sources_ok")
+
+
+@pytest.mark.parametrize("stored", [None, {"valid": 5}])
+def test_late_crawl_never_writes_todays_jobs_into_an_old_day(monkeypatch, stored):
+    from crawlers import pipeline
+
+    monkeypatch.setattr(pipeline, "run", lambda *_, **__: pytest.fail("không được crawl"))
+    monkeypatch.setattr(pipeline, "landing_manifests", lambda source: {"2026-12-01": stored} if stored else {})
+    crawl = TASKS["itviec.crawl"].python_callable
+    if stored:
+        assert crawl("itviec", "2026-12-01", "False") == stored
+    else:
+        with pytest.raises(AirflowSkipException):
+            crawl("itviec", "2026-12-01", "False")
 
 
 @pytest.mark.parametrize("utc, local", [("2026-12-26T00:00:00+00:00", "2026-12-26"), ("2026-12-26T18:00:00+00:00", "2026-12-27")])
