@@ -71,6 +71,10 @@ def skill_stats_or_empty(skill: str) -> dict:
     return skill_stats(skill) or {}
 
 
+def salary_by_level() -> list[dict]:
+    return fetch_all("SELECT * FROM mart_salary_by_level ORDER BY level_order")
+
+
 def load_vocabulary() -> Vocabulary:
     """Từ khóa có thật trong dữ liệu đang tuyển, dùng để gợi ý và sửa lỗi chính tả."""
     # Bỏ kỹ năng chỉ có 1 tin: phần lớn là cách viết lạ hoặc sai, không nên lấy làm chuẩn để sửa theo
